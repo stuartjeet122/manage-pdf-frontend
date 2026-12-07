@@ -1,9 +1,8 @@
 import { ArrowDownwardRounded, DeleteOutlineRounded, DownloadRounded } from "@mui/icons-material";
 import { Box, Button, Card, CardContent, IconButton, MenuItem, Stack, TextField, Typography } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FileDropzone } from "@/components/FileDropzone";
 import { toolCatalog } from "@/features/tools/toolCatalog";
-import { apiClient } from "@/services/apiClient";
 import { executeOperation } from "@/services/jobClient";
 import { workflowStorage, SavedWorkflow } from "@/services/workflowStorage";
 import { fileLibrary } from "@/services/fileLibrary";
@@ -18,35 +17,48 @@ export function MultiToolPage() {
   const [workflowName, setWorkflowName] = useState("");
   const [savedWorkflows, setSavedWorkflows] = useState<SavedWorkflow[]>(() => workflowStorage.list());
 
+  useEffect(() => () => { if (downloadUrl) URL.revokeObjectURL(downloadUrl); }, [downloadUrl]);
+
   const runWorkflow = async () => {
     if (files.length === 0) {
       setMessage("Choose source files before building the workflow.");
       return;
     }
+    if (steps.length === 0) {
+      setMessage("Add at least one workflow step.");
+      return;
+    }
 
     setRunning(true);
     setMessage("");
+    setDownloadUrl("");
     try {
       let currentFiles = files;
       const historyLimit = Number(localStorage.getItem("stirling-pdf-history-limit") ?? 10);
-      const libraryRecord = await fileLibrary.findOrSaveOriginal(files[0]);
+      const libraryRecord = await fileLibrary.save(files[0]);
 
       for (let index = 0; index < steps.length; index += 1) {
         const tool = toolCatalog.find((candidate) => candidate.id === steps[index]);
         if (!tool) throw new Error(`Unknown workflow step: ${steps[index]}`);
+        if (tool.response && tool.response !== "pdf") throw new Error(`${tool.title} does not produce a PDF for the next workflow step.`);
+        const missing = tool.parameters?.find((parameter) => parameter.required && (parameter.defaultValue === undefined || parameter.defaultValue === ""));
+        if (missing) throw new Error(`${tool.title} requires ${missing.label}; run it from its tool page instead.`);
         setMessage(`Running step ${index + 1} of ${steps.length}: ${tool.title}`);
 
         const formData = new FormData();
         currentFiles.forEach((file) => formData.append("fileInput", file));
+        tool.parameters?.forEach((parameter) => {
+          if (parameter.defaultValue !== undefined && parameter.defaultValue !== "") formData.append(parameter.name, String(parameter.defaultValue));
+        });
         const result = await executeOperation(tool.endpoint, formData, { responseType: "blob", onProgress: (progress, stage) => setMessage(`${stage || `Processing`} · ${progress}%`) });
         if (!result.blob) throw new Error(`Step ${index + 1} did not return a file.`);
         const blob = result.blob;
+        if (blob.type && blob.type !== "application/pdf" && blob.type !== "application/octet-stream") throw new Error(`${tool.title} did not return a PDF.`);
         const name = `${files[0].name.replace(/\.[^.]+$/, "")}-step-${index + 1}.pdf`;
         await fileLibrary.addRevision(libraryRecord.id, blob, name, `Workflow: ${tool.title}`, historyLimit);
         currentFiles = [new File([blob], name, { type: blob.type })];
       }
 
-      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
       const url = URL.createObjectURL(currentFiles[0]);
       setDownloadUrl(url);
       setDownloadName(`${files[0].name.replace(/\.[^.]+$/, "")}-workflow.pdf`);

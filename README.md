@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-The development server runs at `http://127.0.0.1:5173` and proxies `/api` to `http://localhost:8080`.
+The development server runs at `http://127.0.0.1:5173` and proxies `/api` to `http://localhost:8001`.
 
 ## Quality checks
 
@@ -43,6 +43,7 @@ BACKEND_URL=https://pdf-api.example.com
 ```
 
 Portainer publishes the frontend on host port `8088`. The container exposes an HTTP health check at `/`.
+When the backend runs on the Docker host at port 8001, configure `BACKEND_URL=http://host.docker.internal:8001` (and make that host name resolvable in the container).
 
 ## Source structure
 

@@ -1,5 +1,5 @@
 import { CloudUploadOutlined, DescriptionOutlined } from "@mui/icons-material";
-import { Box, Button, Chip, IconButton, Stack, Typography } from "@mui/material";
+import { Box, Button, Chip, Stack, Typography } from "@mui/material";
 import { useRef, useState } from "react";
 
 export type FileDropzoneProps = {
@@ -14,7 +14,7 @@ export function FileDropzone({ accept, multiple = false, files, onChange }: File
   const [dragging, setDragging] = useState(false);
 
   const setFiles = (selected: FileList | null) => {
-    if (!selected) return;
+    if (!selected?.length) return;
     onChange(multiple ? Array.from(selected) : [selected[0]]);
   };
 
@@ -26,13 +26,13 @@ export function FileDropzone({ accept, multiple = false, files, onChange }: File
         type="file"
         accept={accept}
         multiple={multiple}
-        onChange={(event) => setFiles(event.target.files)}
+        onChange={(event) => { setFiles(event.target.files); event.target.value = ""; }}
       />
       <Box
         role="button"
         tabIndex={0}
         onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") inputRef.current?.click();
+          if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); inputRef.current?.click(); }
         }}
         onClick={() => inputRef.current?.click()}
         onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
@@ -56,7 +56,7 @@ export function FileDropzone({ accept, multiple = false, files, onChange }: File
           <CloudUploadOutlined sx={{ fontSize: 44, color: "primary.main" }} />
           <Typography fontWeight={800}>Drop {multiple ? "files" : "a file"} here</Typography>
           <Typography variant="body2" color="text.secondary">or choose from your device</Typography>
-          <Button variant="contained" onClick={(event) => event.stopPropagation()}>Choose file{multiple ? "s" : ""}</Button>
+          <Button variant="contained" onClick={(event) => { event.stopPropagation(); inputRef.current?.click(); }}>Choose file{multiple ? "s" : ""}</Button>
         </Stack>
       </Box>
 

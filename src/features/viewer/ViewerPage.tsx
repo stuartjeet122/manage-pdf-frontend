@@ -1,7 +1,7 @@
 import { DownloadRounded, NavigateBeforeRounded, NavigateNextRounded, ZoomInRounded, ZoomOutRounded } from "@mui/icons-material";
-import { Box, Button, IconButton, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, IconButton, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
-import { GlobalWorkerOptions, getDocument, PDFDocumentProxy } from "pdfjs-dist";
+import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileDropzone } from "@/components/FileDropzone";
 
@@ -13,52 +13,61 @@ export function ViewerPage() {
   const [zoom, setZoom] = useState(100);
   const [pageNumber, setPageNumber] = useState(1);
   const [numPages, setNumPages] = useState(0);
+  const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy>();
+  const [error, setError] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const documentRef = useRef<PDFDocumentProxy | undefined>(undefined);
 
   useEffect(() => {
     if (!files[0]) return;
-    if (url) URL.revokeObjectURL(url);
-    setUrl(URL.createObjectURL(files[0]));
+    const objectUrl = URL.createObjectURL(files[0]);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
   }, [files]);
-
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
+    setPdfDocument(undefined);
+    setNumPages(0);
+    setError("");
     const loadingTask = getDocument(url);
-    void loadingTask.promise.then(async (document) => {
+    void loadingTask.promise.then((document) => {
       if (cancelled) return;
-      documentRef.current = document;
+      setPdfDocument(document);
       setNumPages(document.numPages);
       setPageNumber(1);
+    }).catch((reason: unknown) => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to open PDF.");
     });
     return () => { cancelled = true; void loadingTask.destroy(); };
   }, [url]);
 
   useEffect(() => {
     let cancelled = false;
+    let renderTask: RenderTask | undefined;
     const renderPage = async () => {
-      const document = documentRef.current;
       const canvas = canvasRef.current;
-      if (!document || !canvas || pageNumber < 1) return;
-      const page = await document.getPage(pageNumber);
+      if (!pdfDocument || !canvas || pageNumber < 1) return;
+      const page = await pdfDocument.getPage(pageNumber);
       if (cancelled) return;
       const viewport = page.getViewport({ scale: zoom / 100 });
       const context = canvas.getContext("2d");
       if (!context) return;
       canvas.width = viewport.width;
       canvas.height = viewport.height;
-      await page.render({ canvasContext: context, canvas, viewport }).promise;
+      renderTask = page.render({ canvasContext: context, canvas, viewport });
+      await renderTask.promise;
     };
-    void renderPage();
-    return () => { cancelled = true; };
-  }, [pageNumber, zoom, url]);
+    void renderPage().catch((reason: unknown) => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to render PDF.");
+    });
+    return () => { cancelled = true; renderTask?.cancel(); };
+  }, [pageNumber, zoom, pdfDocument]);
 
   return (
     <Box sx={{ maxWidth: 1180, mx: "auto", px: { xs: 2, sm: 3, lg: 4 }, py: 4 }}>
       <Typography variant="h4" component="h1" sx={{ mb: 2.5 }}>PDF reader</Typography>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {!url ? <FileDropzone accept="application/pdf" files={files} onChange={setFiles} /> : (
         <Box>
           <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }} justifyContent="space-between" spacing={1.5} mb={2}>

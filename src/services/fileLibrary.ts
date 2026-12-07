@@ -110,12 +110,6 @@ export const fileLibrary = {
     database.close();
   },
 
-  async findOrSaveOriginal(file: File): Promise<StoredPdfFile> {
-    const records = await this.list();
-    const existing = records.find((record) => record.name === file.name && record.size === file.size);
-    return existing ?? this.save(file);
-  },
-
   async addRevision(id: string, blob: Blob, name: string, operation: string, limit = 10) {
     const record = await this.get(id);
     if (!record) return;

@@ -29,7 +29,11 @@ export function ToolPage({ tool }: ToolPageProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [values, setValues] = useState<Record<string, string | number | boolean>>(() => {
     const defaults = Object.fromEntries((tool.parameters ?? []).map((parameter) => [parameter.name, parameter.defaultValue ?? ""]));
-    return { ...defaults, ...browserStorage.getToolParameters(tool.id) };
+    const stored = browserStorage.getToolParameters(tool.id);
+    for (const parameter of tool.parameters ?? []) {
+      if (parameter.type === "password") delete stored[parameter.name];
+    }
+    return { ...defaults, ...stored };
   });
   const [status, setStatus] = useState<"idle" | "working" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
@@ -57,17 +61,12 @@ export function ToolPage({ tool }: ToolPageProps) {
   }, [files]);
 
   useEffect(() => {
-    const storedFiles = browserStorage.getItem<File[]>(`files_${tool.id}`);
-    if (storedFiles) setFiles(storedFiles);
-  }, [tool.id]);
+    const passwords = new Set((tool.parameters ?? []).filter((parameter) => parameter.type === "password").map((parameter) => parameter.name));
+    browserStorage.setToolParameters(tool.id, Object.fromEntries(Object.entries(values).filter(([name]) => !passwords.has(name))));
+  }, [tool.id, tool.parameters, values]);
 
-  useEffect(() => {
-    browserStorage.setItem(`files_${tool.id}`, files);
-  }, [files, tool.id]);
-
-  useEffect(() => {
-    browserStorage.setToolParameters(tool.id, values);
-  }, [tool.id, values]);
+  useEffect(() => () => { if (downloadUrl) URL.revokeObjectURL(downloadUrl); }, [downloadUrl]);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const processFiles = async () => {
     if (files.length === 0) {
@@ -80,9 +79,22 @@ export function ToolPage({ tool }: ToolPageProps) {
       setMessage(`Complete ${missingRequired.map((parameter) => parameter.label).join(", ")}.`);
       return;
     }
+    const invalidNumber = (tool.parameters ?? []).find((parameter) => {
+      const value = values[parameter.name];
+      return parameter.type === "number" && value !== "" && value !== undefined
+        && (!Number.isFinite(Number(value)) || (parameter.min !== undefined && Number(value) < parameter.min) || (parameter.max !== undefined && Number(value) > parameter.max));
+    });
+    if (invalidNumber) {
+      setStatus("error");
+      setMessage(`Enter a valid value for ${invalidNumber.label}.`);
+      return;
+    }
 
     setStatus("working");
     setMessage("");
+    setProgress(0);
+    setDownloadUrl(undefined);
+    setDownloadName("");
     abortRef.current = new AbortController();
     try {
       const formData = new FormData();
@@ -112,18 +124,17 @@ export function ToolPage({ tool }: ToolPageProps) {
       const outputName = result.fileName || buildOutputName(files, tool, result.blob.type);
       const historyLimit = Number(localStorage.getItem("stirling-pdf-history-limit") ?? 10);
       try {
-        const original = await fileLibrary.findOrSaveOriginal(files[0]);
+        const original = await fileLibrary.save(files[0]);
         await fileLibrary.addRevision(original.id, result.blob, outputName, tool.title, historyLimit);
-      } catch {
-        // A storage quota or private browsing restriction must not block download.
+      } catch (error) {
+        console.error("Unable to save processing history:", error);
       }
-      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
       const url = URL.createObjectURL(result.blob);
       setDownloadUrl(url);
       setDownloadName(outputName);
       setStatus("success");
     } catch (error: unknown) {
-      if (error instanceof Error && error.name === "AbortError") {
+      if (abortRef.current?.signal.aborted) {
         setStatus("idle");
         setMessage("The operation was aborted.");
       } else {
@@ -223,7 +234,7 @@ function ParameterField({ parameter, value, onChange }: { parameter: ToolParamet
     value={value ?? ""}
     required={parameter.required}
     inputProps={{ min: parameter.min, max: parameter.max }}
-    onChange={(event) => onChange(parameter.type === "number" ? Number(event.target.value) : event.target.value)}
+    onChange={(event) => onChange(parameter.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)}
   />;
 }
 

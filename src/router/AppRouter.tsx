@@ -24,7 +24,7 @@ export function AppRouter() {
           {toolCatalog
             .filter((tool) => tool.route !== "/pdf-organizer")
             .map((tool) => (
-              <Route key={tool.id} path={tool.route} element={<ToolPage tool={tool} />} />
+              <Route key={tool.id} path={tool.route} element={<ToolPage key={tool.id} tool={tool} />} />
             ))}
           <Route path="/merge" element={<ToolPage tool={toolCatalog.find((tool) => tool.id === "merge")!} />} />
           <Route path="/convert" element={<ToolPage tool={toolCatalog.find((tool) => tool.id === "convert-file")!} />} />

@@ -41,20 +41,22 @@ export function AppShell({ children }: { children: ReactNode }) {
     navigate(`/?q=${encodeURIComponent(search.trim())}`);
   };
 
+  const goTo = (path: string) => { setOpen(false); navigate(path); };
+
   const drawer = (
     <Box sx={{ width: 248, p: 1.5 }}>
-      <Button fullWidth variant="text" onClick={() => navigate("/")} sx={{ justifyContent: "flex-start", px: 1.5, py: 1.25 }}>
+      <Button fullWidth variant="text" onClick={() => goTo("/")} sx={{ justifyContent: "flex-start", px: 1.5, py: 1.25 }}>
         <Box component="span" sx={{ width: 34, height: 34, mr: 1.25, borderRadius: 2, bgcolor: "primary.main", color: "white", display: "grid", placeItems: "center" }}>
           <DescriptionRounded fontSize="small" />
         </Box>
         <Typography fontWeight={800}>Stirling PDF</Typography>
       </Button>
       <List sx={{ mt: 1 }}>
-        <ListItemButton selected onClick={() => navigate("/")}><ListItemIcon><TableViewRounded /></ListItemIcon><ListItemText primary="All tools" /></ListItemButton>
-        <ListItemButton onClick={() => navigate("/view-pdf")}><ListItemIcon><ArticleRounded /></ListItemIcon><ListItemText primary="Reader" /></ListItemButton>
-        <ListItemButton onClick={() => navigate("/pdf-organizer")}><ListItemIcon><ViewCarouselRounded /></ListItemIcon><ListItemText primary="Page organizer" /></ListItemButton>
-        <ListItemButton onClick={() => navigate("/files")}><ListItemIcon><FolderRounded /></ListItemIcon><ListItemText primary="My files" /></ListItemButton>
-        <ListItemButton onClick={() => navigate("/settings")}><ListItemIcon><SettingsRounded /></ListItemIcon><ListItemText primary="Settings" /></ListItemButton>
+        <ListItemButton onClick={() => goTo("/")}><ListItemIcon><TableViewRounded /></ListItemIcon><ListItemText primary="All tools" /></ListItemButton>
+        <ListItemButton onClick={() => goTo("/view-pdf")}><ListItemIcon><ArticleRounded /></ListItemIcon><ListItemText primary="Reader" /></ListItemButton>
+        <ListItemButton onClick={() => goTo("/pdf-organizer")}><ListItemIcon><ViewCarouselRounded /></ListItemIcon><ListItemText primary="Page organizer" /></ListItemButton>
+        <ListItemButton onClick={() => goTo("/files")}><ListItemIcon><FolderRounded /></ListItemIcon><ListItemText primary="My files" /></ListItemButton>
+        <ListItemButton onClick={() => goTo("/settings")}><ListItemIcon><SettingsRounded /></ListItemIcon><ListItemText primary="Settings" /></ListItemButton>
       </List>
     </Box>
   );

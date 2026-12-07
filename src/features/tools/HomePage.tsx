@@ -1,6 +1,6 @@
 import { AutoFixHighRounded, CompressRounded, ContentCutRounded, LockRounded, MergeTypeRounded, PictureAsPdfRounded, RotateRightRounded, SearchRounded, TextFieldsRounded, VisibilityRounded } from "@mui/icons-material";
 import { Box, Chip, InputAdornment, Stack, TextField, Typography } from "@mui/material";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toolCatalog } from "./toolCatalog";
 import { browserStorage } from "@/services/browserStorage";
@@ -11,6 +11,7 @@ export function HomePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  useEffect(() => { setQuery(searchParams.get("q") ?? ""); }, [searchParams]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle ? toolCatalog.filter((tool) => `${tool.title} ${tool.description} ${tool.category}`.toLowerCase().includes(needle)) : toolCatalog;
