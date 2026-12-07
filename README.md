@@ -44,14 +44,15 @@ Open `http://localhost:8088`.
 
 ## Docker Compose / Portainer
 
-Deploy `docker-compose.yml` as a Portainer stack. Set `BACKEND_URL` to the public backend URL or reachable backend hostname:
+Create the shared network once, then start the backend stack before the frontend:
 
-```text
-BACKEND_URL=https://pdf-api.example.com
+```sh
+docker network inspect manage-pdf-internal >/dev/null 2>&1 || docker network create manage-pdf-internal
 ```
 
-Portainer publishes the frontend on host port `8088`. The container exposes an HTTP health check at `/`.
-By default, Compose connects to port `8001` on the Docker host via `host.docker.internal`. The backend must listen on an address reachable from the container, not only on the host's loopback interface. Set `BACKEND_URL` in the stack environment if the backend is elsewhere.
+Run `docker compose up -d --build` in the backend directory first, then in this frontend directory. The frontend connects to `stirling-pdf-backend:8001` on the shared network and publishes port `8088`. The container exposes an HTTP health check at `/`.
+
+For Portainer, deploy each repository as a Git-based stack so its Dockerfile and build context are available; create the shared network before deploying either stack. If the backend is elsewhere, set `BACKEND_URL` in the frontend stack environment to its reachable origin, for example `https://pdf-api.example.com`. The shared network is still required by this Compose file.
 
 ## Source structure
 

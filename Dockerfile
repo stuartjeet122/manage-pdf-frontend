@@ -18,11 +18,11 @@ COPY --from=build /app/dist/ /usr/share/nginx/html/
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY entrypoint.sh /entrypoint.sh
 
-RUN chmod 0755 /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod 0755 /entrypoint.sh
 
 EXPOSE 80
 
-ENV BACKEND_URL=http://backend:8080
+ENV BACKEND_URL=http://stirling-pdf-backend:8001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -q --spider http://127.0.0.1/ || exit 1
