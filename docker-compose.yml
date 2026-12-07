@@ -1,0 +1,12 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: stirling-pdf-account-free-frontend:latest
+    container_name: stirling-pdf-account-free-frontend
+    ports:
+      - "8088:80"
+    environment:
+      BACKEND_URL: http://stirling-pdf-backend:8080
+    restart: unless-stopped
