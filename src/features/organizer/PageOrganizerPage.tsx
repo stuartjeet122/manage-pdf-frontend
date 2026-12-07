@@ -1,13 +1,10 @@
 import { ArrowBackRounded, ArrowForwardRounded, DeleteOutlineRounded, DownloadRounded } from "@mui/icons-material";
-import { Box, Button, Card, CardActions, CardContent, IconButton, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, CardActions, CardContent, IconButton, LinearProgress, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
-import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileDropzone } from "@/components/FileDropzone";
 import { ResultPreview } from "@/components/ResultPreview";
 import { executeOperation } from "@/services/jobClient";
-
-GlobalWorkerOptions.workerSrc = pdfWorker;
+import { getDocument, PDFDocumentProxy, RenderTask } from "@/services/pdf";
 
 export function PageOrganizerPage() {
   const [files, setFiles] = useState<File[]>([]);
@@ -18,6 +15,9 @@ export function PageOrganizerPage() {
   const [message, setMessage] = useState("");
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy>();
   const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const abortRef = useRef<AbortController | undefined>(undefined);
 
   useEffect(() => {
     setPages([]);
@@ -37,8 +37,9 @@ export function PageOrganizerPage() {
     return () => { cancelled = true; void loadingTask.destroy(); URL.revokeObjectURL(url); };
   }, [files]);
 
-  useEffect(() => { setResultUrl(""); setResultBlob(undefined); }, [files, pages]);
+  useEffect(() => { setResultUrl(""); setResultBlob(undefined); setFailed(false); }, [files, pages]);
   useEffect(() => () => { if (resultUrl) URL.revokeObjectURL(resultUrl); }, [resultUrl]);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const move = (fromIndex: number, targetIndex: number) => {
     if (fromIndex === targetIndex || targetIndex < 0 || targetIndex >= pages.length) return;
@@ -55,14 +56,20 @@ export function PageOrganizerPage() {
   const apply = async () => {
     if (!files[0] || pages.length === 0) return;
     setWorking(true);
+    setFailed(false);
+    setProgress(0);
     setResultUrl("");
     setResultBlob(undefined);
+    abortRef.current = new AbortController();
     try {
       setMessage("Processing new page order…");
       const formData = new FormData();
       formData.append("fileInput", files[0]);
       formData.append("pageNumbers", pages.join(","));
-      const response = await executeOperation("/general/rearrange-pages", formData);
+      const response = await executeOperation("/general/rearrange-pages", formData, {
+        signal: abortRef.current.signal,
+        onProgress: (value, stage) => { setProgress(value); if (stage) setMessage(stage); },
+      });
       if (!response.blob) throw new Error("The server did not return a PDF.");
       const blob = new Blob([response.blob], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
@@ -70,6 +77,7 @@ export function PageOrganizerPage() {
       setResultUrl(url);
       setMessage("Page order is ready.");
     } catch (error) {
+      setFailed(true);
       setMessage(error instanceof Error ? error.message : "Unable to arrange pages.");
     } finally {
       setWorking(false);
@@ -100,9 +108,11 @@ export function PageOrganizerPage() {
             ))}
           </Box>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 3 }}>
-            <Button variant="contained" size="large" onClick={() => void apply()} disabled={working || pages.length === 0}>Create PDF</Button>
+            <Button variant="contained" size="large" onClick={() => void apply()} disabled={working || pages.length === 0}>{working ? "Processing…" : failed ? "Retry" : "Create PDF"}</Button>
+            {working && <Button variant="outlined" onClick={() => abortRef.current?.abort()}>Cancel</Button>}
           </Stack>
-          {message && <Typography color="text.secondary" sx={{ mt: 2 }}>{message}</Typography>}
+          {working && <LinearProgress variant="determinate" value={progress} sx={{ mt: 2 }} />}
+          {message && (failed ? <Alert severity="error" sx={{ mt: 2 }}>{message}</Alert> : <Typography color="text.secondary" sx={{ mt: 2 }}>{message}</Typography>)}
           {resultUrl && resultBlob && <ResultPreview blob={resultBlob} url={resultUrl} name={`${files[0].name.replace(/\.pdf$/i, "")}-organized.pdf`} />}
           {resultUrl && <Button variant="contained" color="success" size="large" startIcon={<DownloadRounded />} href={resultUrl} download={`${files[0].name.replace(/\.pdf$/i, "")}-organized.pdf`} sx={{ mt: 2 }}>Download</Button>}
         </>

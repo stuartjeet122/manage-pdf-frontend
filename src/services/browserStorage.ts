@@ -6,6 +6,7 @@ export type ClientPreferences = {
   language: string;
   compact: boolean;
   downloadName: DownloadNameMode;
+  theme: "light" | "dark";
 };
 
 export type RecentTool = {
@@ -26,6 +27,7 @@ const DEFAULT_PREFERENCES: ClientPreferences = {
   language: "English",
   compact: false,
   downloadName: "preserve",
+  theme: "light",
 };
 
 function key(name: string) {
@@ -39,6 +41,7 @@ export const browserStorage = {
       language: typeof stored.language === "string" ? stored.language : DEFAULT_PREFERENCES.language,
       compact: typeof stored.compact === "boolean" ? stored.compact : DEFAULT_PREFERENCES.compact,
       downloadName: stored.downloadName === "tool" ? "tool" : "preserve",
+      theme: stored.theme === "dark" ? "dark" : "light",
     };
   },
 

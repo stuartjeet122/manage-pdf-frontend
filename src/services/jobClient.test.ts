@@ -91,4 +91,24 @@ describe("executeOperation", () => {
     vi.spyOn(apiClient, "post").mockResolvedValue({ data: blob, headers: { "content-type": "text/html" } });
     expect((await executeOperation("/test", new FormData())).blob).toBe(blob);
   });
+
+  it("cancels the server job when polling is aborted", async () => {
+    const controller = new AbortController();
+    vi.spyOn(apiClient, "post").mockResolvedValue({ data: '{"jobId":"job-1"}', headers: { "content-type": "application/json" } });
+    vi.spyOn(apiClient, "get").mockImplementation(async () => {
+      controller.abort();
+      throw new Error("aborted");
+    });
+    const cancel = vi.spyOn(apiClient, "delete").mockResolvedValue({ data: {} });
+    await expect(executeOperation("/test", new FormData(), { signal: controller.signal })).rejects.toThrow("cancelled on the server");
+    expect(cancel).toHaveBeenCalledWith("/general/job/job-1", expect.any(Object));
+  });
+
+  it("reports failed server cancellation", async () => {
+    const controller = new AbortController();
+    vi.spyOn(apiClient, "post").mockResolvedValue({ data: '{"jobId":"job-1"}', headers: { "content-type": "application/json" } });
+    vi.spyOn(apiClient, "get").mockImplementation(async () => { controller.abort(); throw new Error("aborted"); });
+    vi.spyOn(apiClient, "delete").mockRejectedValue(new Error("not permitted"));
+    await expect(executeOperation("/test", new FormData(), { signal: controller.signal })).rejects.toThrow("Could not cancel the server job: not permitted");
+  });
 });

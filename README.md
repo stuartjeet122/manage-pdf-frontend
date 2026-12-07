@@ -1,4 +1,4 @@
-# Account-Free Stirling PDF Frontend
+# PDF Manager
 
 Production frontend with no login, signup, account, team, billing, OAuth, or PDF-signing UI.
 
@@ -10,6 +10,14 @@ npm run dev
 ```
 
 The development server runs at `http://127.0.0.1:5173` and proxies `/api` to `http://localhost:8001`.
+
+## Using PDF Manager
+
+- Batch processing applies the same operation and options to each PDF, with individual previews and retries.
+- Compare PDFs checks extracted text locally, page by page; it does not detect image or formatting changes.
+- Flipbook maker turns PDFs and JPG, PNG, or WebP images into an interactive offline HTML file or ZIP (extract and open `index.html`), or a CBZ for comic readers. Files stay in the browser. The limit is 50 pages and 40 MB of input, with an additional limit on generated image data; output pages are images, so text and links are not selectable. Convert other document formats to PDF first.
+- ZIP results allow previewing supported, unencrypted entries up to 20 MB each. Office results use a server-generated PDF when available, with a text-only fallback for supported Office formats.
+- Enable dark mode in Settings. Cancelling an accepted asynchronous job requests cancellation from the server; a cancelled upload or synchronous operation may still be processed there.
 
 ## Quality checks
 

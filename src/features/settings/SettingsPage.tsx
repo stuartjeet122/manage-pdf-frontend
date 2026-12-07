@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { browserStorage, DownloadNameMode } from "@/services/browserStorage";
 import { fileLibrary } from "@/services/fileLibrary";
 
-export function SettingsPage({ licensesOnly = false }: { licensesOnly?: boolean }) {
+export function SettingsPage({ licensesOnly = false, themeMode = "light", onThemeChange }: { licensesOnly?: boolean; themeMode?: "light" | "dark"; onThemeChange?: (mode: "light" | "dark") => void }) {
   const [initialPreferences] = useState(() => browserStorage.getPreferences());
   const [language, setLanguage] = useState(initialPreferences.language);
   const [dense, setDense] = useState(initialPreferences.compact);
@@ -13,9 +13,9 @@ export function SettingsPage({ licensesOnly = false }: { licensesOnly?: boolean 
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    browserStorage.setPreferences({ language, compact: dense, downloadName });
+    browserStorage.setPreferences({ language, compact: dense, downloadName, theme: themeMode });
     document.documentElement.dataset.compact = String(dense);
-  }, [language, dense, downloadName]);
+  }, [language, dense, downloadName, themeMode]);
 
   const clearData = async () => {
     setClearing(true);
@@ -26,6 +26,7 @@ export function SettingsPage({ licensesOnly = false }: { licensesOnly?: boolean 
       setLanguage("English");
       setDense(false);
       setDownloadName("preserve");
+      onThemeChange?.("light");
       setConfirmClear(false);
       setMessage("Saved browser data was cleared.");
     } catch (error) {
@@ -47,6 +48,7 @@ export function SettingsPage({ licensesOnly = false }: { licensesOnly?: boolean 
           <Card><CardContent><Typography variant="h6" sx={{ mb: 2 }}>Display</Typography><Stack spacing={2}>
             <TextField select label="Language" value={language} onChange={(event) => setLanguage(event.target.value)}><MenuItem value="English">English</MenuItem></TextField>
             <FormControlLabel control={<Switch checked={dense} onChange={(event) => setDense(event.target.checked)} />} label="Compact interface" />
+            <FormControlLabel control={<Switch checked={themeMode === "dark"} onChange={(event) => onThemeChange?.(event.target.checked ? "dark" : "light")} />} label="Dark mode" />
           </Stack></CardContent></Card>
           <Card><CardContent><Typography variant="h6" sx={{ mb: 2 }}>Downloads</Typography><TextField select fullWidth label="Downloaded file name" value={downloadName} onChange={(event) => setDownloadName(event.target.value as DownloadNameMode)}><MenuItem value="preserve">Preserve original name</MenuItem><MenuItem value="tool">Add tool name</MenuItem></TextField></CardContent></Card>
           <Card><CardContent><Typography variant="h6" sx={{ mb: 1 }}>Browser data</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Preferences, recent tools, files, and revision history are saved in this browser. Clearing them permanently removes your local library.</Typography><Button color="error" variant="outlined" onClick={() => setConfirmClear(true)}>Clear saved browser data</Button></CardContent></Card>

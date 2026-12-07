@@ -1,11 +1,8 @@
 import { DownloadRounded, NavigateBeforeRounded, NavigateNextRounded, ZoomInRounded, ZoomOutRounded } from "@mui/icons-material";
 import { Alert, Box, Button, IconButton, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
-import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileDropzone } from "@/components/FileDropzone";
-
-GlobalWorkerOptions.workerSrc = pdfWorker;
+import { getDocument, PDFDocumentProxy, RenderTask } from "@/services/pdf";
 
 export function ViewerPage() {
   const [files, setFiles] = useState<File[]>([]);

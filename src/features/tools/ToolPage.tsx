@@ -28,6 +28,7 @@ type ToolPageProps = { tool: ToolDefinition };
 export function ToolPage({ tool }: ToolPageProps) {
   const navigate = useNavigate();
   const [files, setFiles] = useState<File[]>([]);
+  const [extraFiles, setExtraFiles] = useState<File[]>([]);
   const [values, setValues] = useState<Record<string, string | number | boolean>>(() => {
     const defaults = Object.fromEntries((tool.parameters ?? []).map((parameter) => [parameter.name, parameter.defaultValue ?? ""]));
     const stored = browserStorage.getToolParameters(tool.id);
@@ -79,6 +80,11 @@ export function ToolPage({ tool }: ToolPageProps) {
       setMessage("Choose at least one file to continue.");
       return;
     }
+    if (tool.extraFile && extraFiles.length === 0) {
+      setStatus("error");
+      setMessage(`Choose ${tool.extraFile.label.toLowerCase()} to continue.`);
+      return;
+    }
     if (missingRequired.length > 0) {
       setStatus("error");
       setMessage(`Complete ${missingRequired.map((parameter) => parameter.label).join(", ")}.`);
@@ -105,6 +111,10 @@ export function ToolPage({ tool }: ToolPageProps) {
     try {
       const formData = new FormData();
       files.forEach((file) => formData.append("fileInput", file));
+      if (tool.extraFile) {
+        const field = tool.extraFile.name;
+        extraFiles.forEach((file) => formData.append(field, file));
+      }
       Object.entries(values).forEach(([name, value]) => {
         if (value !== "" && value !== undefined) formData.append(name, serializeToolParameter(tool.id, name, value));
       });
@@ -145,8 +155,8 @@ export function ToolPage({ tool }: ToolPageProps) {
       setStatus("success");
     } catch (error: unknown) {
       if (abortRef.current?.signal.aborted) {
-        setStatus("idle");
-        setMessage("The operation was aborted.");
+        setStatus(error instanceof Error && error.message.startsWith("Could not cancel") ? "error" : "idle");
+        setMessage(error instanceof Error ? error.message : "The operation was aborted.");
       } else {
         setStatus("error");
         setMessage(error instanceof Error ? error.message : "The operation could not be completed.");
@@ -169,6 +179,7 @@ export function ToolPage({ tool }: ToolPageProps) {
           <Typography variant="h6">Choose your file{tool.multiple ? "s" : ""}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: .5, mb: 2.5 }}>Select {tool.multiple ? "the files you want to work with" : "a file from your device"} to get started.</Typography>
           <FileDropzone accept={tool.accept} multiple={tool.multiple} disabled={status === "working"} files={files} onChange={(next) => { setFiles(next); setDownloadUrl(undefined); setResultBlob(undefined); setStatus("idle"); setMessage(""); }} />
+          {tool.extraFile && <Box sx={{ mt: 3 }}><Typography variant="h6" sx={{ mb: 2 }}>Choose {tool.extraFile.label}</Typography><FileDropzone accept={tool.extraFile.accept} multiple={tool.extraFile.multiple} disabled={status === "working"} files={extraFiles} onChange={(next) => { setExtraFiles(next); setDownloadUrl(undefined); setResultBlob(undefined); setStatus("idle"); setMessage(""); }} /></Box>}
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>Files are sent to the connected server for processing.</Typography>
         </Box>
 
@@ -208,10 +219,10 @@ export function ToolPage({ tool }: ToolPageProps) {
                 variant="contained"
                 size="large"
                 startIcon={status === "working" ? <CircularProgress size={18} color="inherit" /> : <RefreshRounded />}
-                disabled={status === "working" || files.length === 0 || available === false || Boolean(tool.unavailableReason)}
+                disabled={status === "working" || files.length === 0 || (Boolean(tool.extraFile) && extraFiles.length === 0) || available === false || Boolean(tool.unavailableReason)}
                 onClick={processFiles}
               >
-                {status === "working" ? "Processing" : "Process file"}
+                {status === "working" ? "Processing" : status === "error" ? "Retry" : "Process file"}
               </Button>
             </Stack>
 
@@ -222,6 +233,7 @@ export function ToolPage({ tool }: ToolPageProps) {
               </Button>
             )}
             {status === "error" && <Alert severity="error" sx={{ mb: 1.5 }}>{message}</Alert>}
+            {status === "idle" && message && <Alert severity="info" sx={{ mt: 1.5 }}>{message}</Alert>}
             {downloadUrl && resultBlob && <ResultPreview blob={resultBlob} url={downloadUrl} name={downloadName} />}
             {downloadUrl && <Button fullWidth variant="contained" color="success" size="large" startIcon={<DownloadRounded />} component="a" href={downloadUrl} download={downloadName} sx={{ mt: 2 }}>Download</Button>}
           </Box>
@@ -231,7 +243,7 @@ export function ToolPage({ tool }: ToolPageProps) {
   );
 }
 
-function ParameterField({ parameter, value, onChange, disabled }: { parameter: ToolParameter; value: string | number | boolean | undefined; onChange: (value: string | number | boolean) => void; disabled: boolean }) {
+export function ParameterField({ parameter, value, onChange, disabled }: { parameter: ToolParameter; value: string | number | boolean | undefined; onChange: (value: string | number | boolean) => void; disabled: boolean }) {
   if (parameter.type === "boolean") {
     return <FormControlLabel disabled={disabled} control={<Checkbox checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />} label={parameter.label} />;
   }

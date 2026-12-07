@@ -47,7 +47,7 @@ export function FileDropzone({ accept, multiple = false, disabled = false, files
           minHeight: 250,
           border: "2px dashed",
           borderColor: dragging ? "primary.main" : "divider",
-          bgcolor: dragging ? "primary.light" : "#F8FAFE",
+          bgcolor: dragging ? "primary.light" : "background.default",
           borderRadius: 3,
           display: "grid",
           placeItems: "center",

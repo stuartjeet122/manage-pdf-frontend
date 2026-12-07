@@ -1,15 +1,21 @@
-import { Alert, Box, CircularProgress, Typography } from "@mui/material";
-import { useEffect, useState } from "react";
+import { Alert, Box, Button, CircularProgress, Typography } from "@mui/material";
+import { Inflate } from "fflate";
+import { useEffect, useRef, useState } from "react";
 import { executeOperation } from "@/services/jobClient";
 
 type Props = { blob: Blob; url: string; name: string };
+type ZipEntry = { name: string; flags: number; method: number; compressedSize: number; size: number; offset: number };
+const MAX_PREVIEW_BYTES = 20 * 1024 * 1024;
 
 export function ResultPreview({ blob, url, name }: Props) {
   const [previewUrl, setPreviewUrl] = useState("");
   const [text, setText] = useState("");
-  const [entries, setEntries] = useState<string[]>();
+  const [entries, setEntries] = useState<ZipEntry[]>();
+  const [selected, setSelected] = useState<{ blob: Blob; url: string; name: string }>();
+  const [textOnly, setTextOnly] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const entryRequest = useRef(0);
   const isPdf = blob.type.includes("pdf") || /\.pdf$/i.test(name);
   const isImage = blob.type.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(name);
   const isText = blob.type.startsWith("text/") || /^(application\/(json|xml))/.test(blob.type) || /\.(txt|csv|xml|json|md|html?)$/i.test(name);
@@ -23,6 +29,7 @@ export function ResultPreview({ blob, url, name }: Props) {
     setPreviewUrl("");
     setText("");
     setEntries(undefined);
+    setTextOnly(false);
     setError("");
     setLoading(false);
 
@@ -34,17 +41,29 @@ export function ResultPreview({ blob, url, name }: Props) {
         } else if (isText) {
           setText(await blob.text());
         } else if (isZip) {
-          setEntries(await zipEntries(blob));
+          const directory = await readZipDirectory(blob);
+          if (active) setEntries(directory);
         } else if (isOffice) {
-          const form = new FormData();
-          form.append("fileInput", blob, name);
-          const result = await executeOperation("/convert/file/pdf", form, { signal: controller.signal });
-          if (!result.blob || (result.blob.type && !result.blob.type.includes("pdf") && result.blob.type !== "application/octet-stream")) {
-            throw new Error("The server did not return a PDF preview.");
-          }
-          if (active) {
-            convertedUrl = URL.createObjectURL(new Blob([result.blob], { type: "application/pdf" }));
-            setPreviewUrl(convertedUrl);
+          const timeout = window.setTimeout(() => controller.abort(), 30000);
+          try {
+            const form = new FormData();
+            form.append("fileInput", blob, name);
+            const result = await executeOperation("/convert/file/pdf", form, { signal: controller.signal });
+            if (!result.blob || (result.blob.type && !result.blob.type.includes("pdf") && result.blob.type !== "application/octet-stream")) throw new Error("The server did not return a PDF preview.");
+            if (active) {
+              convertedUrl = URL.createObjectURL(new Blob([result.blob], { type: "application/pdf" }));
+              setPreviewUrl(convertedUrl);
+            }
+          } catch (reason) {
+            if (!active) return;
+            try {
+              const content = await officeText(blob, name);
+              if (active) { setText(content); setTextOnly(true); }
+            } catch (fallback) {
+              throw new Error(`${reason instanceof Error ? reason.message : "PDF conversion failed"}. Text preview: ${fallback instanceof Error ? fallback.message : "unavailable"}`);
+            }
+          } finally {
+            window.clearTimeout(timeout);
           }
         }
       } catch (reason) {
@@ -64,22 +83,52 @@ export function ResultPreview({ blob, url, name }: Props) {
     };
   }, [blob, name, isPdf, isText, isZip, isOffice]);
 
+  useEffect(() => {
+    entryRequest.current++;
+    setSelected(undefined);
+    return () => { entryRequest.current++; };
+  }, [blob]);
+  useEffect(() => () => { if (selected) URL.revokeObjectURL(selected.url); }, [selected]);
+
+  const openEntry = async (entry: ZipEntry) => {
+    const request = ++entryRequest.current;
+    setError("");
+    setLoading(true);
+    try {
+      const bytes = await readZipEntry(blob, entry);
+      if (request !== entryRequest.current) return;
+      const type = mimeForName(entry.name);
+      const file = new Blob([Uint8Array.from(bytes).buffer], { type });
+      setSelected({ blob: file, url: URL.createObjectURL(file), name: entry.name });
+    } catch (reason) {
+      if (request === entryRequest.current) setError(reason instanceof Error ? reason.message : "Unable to open the archive entry.");
+    } finally {
+      if (request === entryRequest.current) setLoading(false);
+    }
+  };
+
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="h6" sx={{ mb: 1 }}>Result preview</Typography>
-      {isOffice && <Typography variant="caption" color="text.secondary">A PDF copy is generated by the server for preview; the original result is downloaded.</Typography>}
+      {isOffice && <Typography variant="caption" color="text.secondary">A PDF copy is generated by the server when available; the original result is downloaded.</Typography>}
       {loading && <Box sx={{ my: 1 }}><CircularProgress size={20} aria-label="Loading preview" /></Box>}
       {error && <Alert severity="warning">Preview unavailable: {error}</Alert>}
       {(isPdf || previewUrl) && <Box component="iframe" title="Result PDF preview" src={previewUrl || url} sx={{ width: "100%", height: 520, border: 1, borderColor: "divider", borderRadius: 1 }} />}
       {isImage && <Box component="img" src={url} alt="Result preview" sx={{ display: "block", maxWidth: "100%", maxHeight: 520 }} />}
       {isText && !loading && !error && <Box component="pre" sx={{ maxHeight: 520, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text || "(Empty result)"}</Box>}
-      {entries && <><Typography variant="body2" color="text.secondary">Archive contents (file names only)</Typography><Box component="ul" sx={{ maxHeight: 300, overflow: "auto", pl: 3 }}>{entries.length ? entries.map((entry, index) => <li key={`${index}-${entry}`}>{entry}</li>) : <li>Archive is empty.</li>}</Box></>}
+      {textOnly && <><Alert severity="info" sx={{ mt: 1 }}>Text-only preview. Formatting and images may differ from the original.</Alert><Box component="pre" sx={{ maxHeight: 520, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text || "(No text found.)"}</Box></>}
+      {entries && <><Typography variant="body2" color="text.secondary">Choose a file inside the archive to preview it.</Typography><Box component="ul" sx={{ maxHeight: 300, overflow: "auto", pl: 3 }}>{entries.length ? entries.map((entry, index) => <li key={`${index}-${entry.name}`}><Button size="small" disabled={loading || entry.name.endsWith("/")} onClick={() => void openEntry(entry)}>{entry.name}</Button></li>) : <li>Archive is empty.</li>}</Box></>}
+      {selected && <ResultPreview blob={selected.blob} url={selected.url} name={selected.name} />}
       {!isPdf && !isImage && !isText && !isZip && !isOffice && <Alert severity="info">Preview is not available for this file format. You can still download {name}.</Alert>}
     </Box>
   );
 }
 
 export async function zipEntries(blob: Blob): Promise<string[]> {
+  return (await readZipDirectory(blob)).map((entry) => entry.name);
+}
+
+async function readZipDirectory(blob: Blob): Promise<ZipEntry[]> {
   const tailOffset = Math.max(0, blob.size - 65557);
   const tail = new Uint8Array(await blob.slice(tailOffset).arrayBuffer());
   const end = new DataView(tail.buffer);
@@ -95,15 +144,77 @@ export async function zipEntries(blob: Blob): Promise<string[]> {
   const bytes = new Uint8Array(await blob.slice(offset, offset + size).arrayBuffer());
   const view = new DataView(bytes.buffer);
   const decoder = new TextDecoder();
-  const entries: string[] = [];
+  const entries: ZipEntry[] = [];
   let position = 0;
   for (let i = 0; i < count; i++) {
     if (position + 46 > bytes.length || view.getUint32(position, true) !== 0x02014b50) throw new Error("Invalid ZIP directory.");
     const nameLength = view.getUint16(position + 28, true);
     const next = position + 46 + nameLength + view.getUint16(position + 30, true) + view.getUint16(position + 32, true);
     if (next > bytes.length) throw new Error("Invalid ZIP directory.");
-    entries.push(decoder.decode(bytes.subarray(position + 46, position + 46 + nameLength)));
+    entries.push({
+      name: decoder.decode(bytes.subarray(position + 46, position + 46 + nameLength)),
+      flags: view.getUint16(position + 8, true),
+      method: view.getUint16(position + 10, true),
+      compressedSize: view.getUint32(position + 20, true),
+      size: view.getUint32(position + 24, true),
+      offset: view.getUint32(position + 42, true),
+    });
     position = next;
   }
   return entries;
+}
+
+async function readZipEntry(blob: Blob, entry: ZipEntry): Promise<Uint8Array> {
+  if ((entry.flags & 1) || ![0, 8].includes(entry.method) || entry.size > MAX_PREVIEW_BYTES || entry.compressedSize > MAX_PREVIEW_BYTES) throw new Error("Encrypted, unsupported, or oversized archive entry.");
+  if (entry.offset + 30 > blob.size) throw new Error("Invalid archive entry.");
+  const header = new DataView(await blob.slice(entry.offset, entry.offset + 30).arrayBuffer());
+  if (header.getUint32(0, true) !== 0x04034b50) throw new Error("Invalid archive entry.");
+  const start = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+  if (start + entry.compressedSize > blob.size) throw new Error("Invalid archive entry.");
+  const compressed = new Uint8Array(await blob.slice(start, start + entry.compressedSize).arrayBuffer());
+  if (entry.method === 0) {
+    if (compressed.length !== entry.size) throw new Error("Invalid archive entry size.");
+    return compressed;
+  }
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const inflater = new Inflate((chunk) => {
+    length += chunk.length;
+    if (length > MAX_PREVIEW_BYTES || length > entry.size) throw new Error("Archive entry exceeds its declared size.");
+    chunks.push(chunk);
+  });
+  for (let offset = 0; offset < compressed.length; offset += 4096) inflater.push(compressed.subarray(offset, offset + 4096), offset + 4096 >= compressed.length);
+  if (length !== entry.size) throw new Error("Invalid archive entry size.");
+  const output = new Uint8Array(length);
+  let offset = 0;
+  chunks.forEach((chunk) => { output.set(chunk, offset); offset += chunk.length; });
+  return output;
+}
+
+function mimeForName(name: string) {
+  if (/\.pdf$/i.test(name)) return "application/pdf";
+  if (/\.png$/i.test(name)) return "image/png";
+  if (/\.jpe?g$/i.test(name)) return "image/jpeg";
+  if (/\.gif$/i.test(name)) return "image/gif";
+  if (/\.webp$/i.test(name)) return "image/webp";
+  if (/\.(txt|csv|xml|json|md|html?)$/i.test(name)) return "text/plain";
+  return "application/octet-stream";
+}
+
+async function officeText(blob: Blob, name: string) {
+  if (!/\.(docx|pptx|xlsx|odt|odp|ods)$/i.test(name)) throw new Error("This Office format does not support local text preview.");
+  const entries = await readZipDirectory(blob);
+  const wanted = entries.filter((entry) => /\.docx$/i.test(name) ? entry.name === "word/document.xml"
+    : /\.pptx$/i.test(name) ? /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name)
+      : /\.xlsx$/i.test(name) ? entry.name === "xl/sharedStrings.xml"
+        : entry.name === "content.xml").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!wanted.length || wanted.length > 200) throw new Error("Office text content is missing or too large.");
+  const parts: string[] = [];
+  for (const entry of wanted) {
+    const xml = new DOMParser().parseFromString(new TextDecoder().decode(await readZipEntry(blob, entry)), "application/xml");
+    if (xml.querySelector("parsererror")) throw new Error("Invalid Office document content.");
+    const nodes = [...xml.getElementsByTagNameNS("*", /\.xlsx$/i.test(name) ? "si" : "p")];
+    parts.push(nodes.map((node) => node.textContent?.trim() ?? "").filter(Boolean).join("\n"));
+  }
+  return parts.join("\n\n");
 }

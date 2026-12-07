@@ -25,6 +25,7 @@ export async function executeOperation(
     onProgress?: (progress: number, message?: string) => void;
   } = {},
 ): Promise<JobResult> {
+  let activeJobId: string | undefined;
   try {
     const response = await apiClient.post(endpoint, formData, {
       signal: options.signal,
@@ -55,7 +56,10 @@ export async function executeOperation(
       const jobId = typeof data === "object" && data !== null
         ? (data as Record<string, unknown>).jobId ?? (data as Record<string, unknown>).id
         : undefined;
-      if (typeof jobId === "string") return pollJob(jobId, options.signal, options.onProgress, options.responseType);
+      if (typeof jobId === "string") {
+        activeJobId = jobId;
+        return await pollJob(jobId, options.signal, options.onProgress, options.responseType);
+      }
       if (options.responseType === "text") {
         options.onProgress?.(100, "Complete");
         return { status: { jobId: "sync", status: "completed", progress: 100 }, data: typeof response.data === "string" ? response.data : JSON.stringify(data, null, 2), fileName: fileNameFromHeaders(response.headers["content-disposition"]) };
@@ -76,7 +80,17 @@ export async function executeOperation(
       fileName: fileNameFromHeaders(response.headers["content-disposition"]),
     };
   } catch (error) {
-    if (axios.isCancel(error) || options.signal?.aborted) throw new Error("Operation cancelled.");
+    if (axios.isCancel(error) || options.signal?.aborted) {
+      if (activeJobId) {
+        try {
+          await cancelJob(activeJobId);
+        } catch (reason) {
+          throw new Error(`Could not cancel the server job: ${reason instanceof Error ? reason.message : "unknown error"}`);
+        }
+        throw new Error("Operation cancelled on the server.");
+      }
+      throw new Error("Request cancelled. The server may still process the file if the job was already submitted.");
+    }
     throw error;
   }
 }
@@ -139,7 +153,7 @@ export async function pollJob(
 }
 
 export async function cancelJob(jobId: string) {
-  await apiClient.post(`/general/job/${encodeURIComponent(jobId)}/cancel`, undefined, { suppressErrorToast: true } as never);
+  await apiClient.delete(`/general/job/${encodeURIComponent(jobId)}`, { timeout: 10000 });
 }
 
 function wait(milliseconds: number, signal?: AbortSignal) {

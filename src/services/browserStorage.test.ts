@@ -7,8 +7,10 @@ beforeEach(() => {
 
 describe("browserStorage", () => {
   it("stores preferences and restores defaults", () => {
-    browserStorage.setPreferences({ language: "English", compact: true, downloadName: "tool" });
-    expect(browserStorage.getPreferences()).toEqual({ language: "English", compact: true, downloadName: "tool" });
+    browserStorage.setItem("preferences", { language: "English", compact: false, downloadName: "preserve" });
+    expect(browserStorage.getPreferences().theme).toBe("light");
+    browserStorage.setPreferences({ language: "English", compact: true, downloadName: "tool", theme: "dark" });
+    expect(browserStorage.getPreferences()).toEqual({ language: "English", compact: true, downloadName: "tool", theme: "dark" });
   });
 
   it("records recent tools without duplicates", () => {
@@ -24,7 +26,7 @@ describe("browserStorage", () => {
 
   it("clears only Stirling browser data", () => {
     localStorage.setItem("other-app", "keep");
-    browserStorage.setPreferences({ language: "English", compact: false, downloadName: "preserve" });
+    browserStorage.setPreferences({ language: "English", compact: false, downloadName: "preserve", theme: "light" });
     browserStorage.clearAll();
     expect(localStorage.getItem("other-app")).toBe("keep");
   });

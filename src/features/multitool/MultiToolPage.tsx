@@ -48,6 +48,7 @@ export function MultiToolPage() {
         const tool = toolCatalog.find((candidate) => candidate.id === step);
         if (!tool) throw new Error(`Unknown workflow step: ${step}`);
         if (tool.unavailableReason) throw new Error(`${tool.title}: ${tool.unavailableReason}`);
+        if (tool.extraFile || tool.localOnly) throw new Error(`${tool.title} must be run from its tool page.`);
         if (tool.response && tool.response !== "pdf") throw new Error(`${tool.title} does not produce a PDF for the next workflow step.`);
         const missing = tool.parameters?.find((parameter) => parameter.required && (parameter.defaultValue === undefined || parameter.defaultValue === ""));
         if (missing) throw new Error(`${tool.title} requires ${missing.label}; run it from its tool page instead.`);
@@ -97,14 +98,14 @@ export function MultiToolPage() {
         <Card variant="outlined"><CardContent><Typography variant="h6" sx={{ mb: 2 }}>1. Files</Typography><FileDropzone accept="application/pdf" multiple disabled={running} files={files} onChange={setFiles} /></CardContent></Card>
         <Card variant="outlined"><CardContent><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}><Typography variant="h6">2. Workflow</Typography><Button disabled={running} onClick={() => setSteps((current) => [...current, "compress"])}>Add step</Button></Stack>
           <Stack spacing={1.5}>
-            {steps.map((step, index) => <Box key={`${step}-${index}`}><Stack direction="row" spacing={1} alignItems="center"><TextField select fullWidth disabled={running} label={`Step ${index + 1}`} value={step} onChange={(event) => setSteps((current) => current.map((value, stepIndex) => stepIndex === index ? event.target.value : value))}>{toolCatalog.map((tool) => <MenuItem key={tool.id} value={tool.id} disabled={Boolean(tool.unavailableReason)}>{tool.title}</MenuItem>)}</TextField><IconButton disabled={running} aria-label={`Remove step ${index + 1}`} onClick={() => setSteps((current) => current.filter((_, stepIndex) => stepIndex !== index))}><DeleteOutlineRounded /></IconButton></Stack>{index < steps.length - 1 && <ArrowDownwardRounded sx={{ display: "block", mx: "auto", my: 0.5, color: "text.disabled" }} />}</Box>)}
+            {steps.map((step, index) => <Box key={`${step}-${index}`}><Stack direction="row" spacing={1} alignItems="center"><TextField select fullWidth disabled={running} label={`Step ${index + 1}`} value={step} onChange={(event) => setSteps((current) => current.map((value, stepIndex) => stepIndex === index ? event.target.value : value))}>{toolCatalog.map((tool) => <MenuItem key={tool.id} value={tool.id} disabled={Boolean(tool.unavailableReason || tool.extraFile || tool.localOnly)}>{tool.title}</MenuItem>)}</TextField><IconButton disabled={running} aria-label={`Remove step ${index + 1}`} onClick={() => setSteps((current) => current.filter((_, stepIndex) => stepIndex !== index))}><DeleteOutlineRounded /></IconButton></Stack>{index < steps.length - 1 && <ArrowDownwardRounded sx={{ display: "block", mx: "auto", my: 0.5, color: "text.disabled" }} />}</Box>)}
           </Stack>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
             <TextField fullWidth disabled={running} label="Workflow name" value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} />
             <Button disabled={running || steps.length === 0} variant="outlined" onClick={() => { try { workflowStorage.save(workflowName, steps); setSavedWorkflows(workflowStorage.list()); setWorkflowName(""); } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to save workflow."); } }}>Save</Button>
           </Stack>
           {savedWorkflows.length > 0 && <TextField select fullWidth disabled={running} label="Saved workflow" value="" onChange={(event) => { const workflow = savedWorkflows.find((item) => item.id === event.target.value); if (workflow) setSteps(workflow.steps); }} sx={{ mt: 1.5 }}>{savedWorkflows.map((workflow) => <MenuItem key={workflow.id} value={workflow.id}>{workflow.name}</MenuItem>)}</TextField>}
-          <Button fullWidth variant="contained" size="large" sx={{ mt: 3 }} onClick={runWorkflow} disabled={running}>{running ? "Processing…" : "Run workflow"}</Button>
+          <Button fullWidth variant="contained" size="large" sx={{ mt: 3 }} onClick={runWorkflow} disabled={running}>{running ? "Processing…" : message && !downloadUrl ? "Retry workflow" : "Run workflow"}</Button>
           {running && <Button fullWidth sx={{ mt: 1 }} onClick={() => abortRef.current?.abort()}>Cancel</Button>}
           {message && <Alert severity={running || downloadUrl ? "info" : "error"} sx={{ mt: 2 }}>{message}</Alert>}
           {downloadUrl && resultBlob && <ResultPreview blob={resultBlob} url={downloadUrl} name={downloadName} />}
