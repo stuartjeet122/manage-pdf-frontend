@@ -55,20 +55,40 @@ describe("executeOperation", () => {
       vi.spyOn(apiClient, "get").mockResolvedValue({ data: {} });
       await expect(pollJob("job-1")).rejects.toThrow("invalid job status");
     });
+
+    it("rejects multi-file job metadata rather than downloading it as a file", async () => {
+      vi.spyOn(apiClient, "get")
+        .mockResolvedValueOnce({ data: { complete: true } })
+        .mockResolvedValueOnce({ data: new Blob(['{"hasMultipleFiles":true}'], { type: "application/json" }), headers: { "content-type": "application/json" } });
+      await expect(pollJob("job-1")).rejects.toThrow("multi-file");
+    });
   });
 
   it("returns text for an asynchronous text result", async () => {
     vi.spyOn(apiClient, "post").mockResolvedValue({ data: '{"jobId":"job-2"}', headers: { "content-type": "application/json" } });
     vi.spyOn(apiClient, "get")
       .mockResolvedValueOnce({ data: { status: "completed" } })
-      .mockResolvedValueOnce({ data: "extracted text", headers: {} });
+      .mockResolvedValueOnce({ data: "extracted text", headers: { "content-disposition": 'attachment; filename="result.txt"' } });
 
     const result = await executeOperation("/test", new FormData(), { responseType: "text" });
     expect(result.data).toBe("extracted text");
+    expect(result.fileName).toBe("result.txt");
   });
 
   it("rejects JSON instead of presenting it as a downloadable file", async () => {
     vi.spyOn(apiClient, "post").mockResolvedValue({ data: '{"message":"unexpected"}', headers: { "content-type": "application/json" } });
     await expect(executeOperation("/test", new FormData())).rejects.toThrow("JSON instead of a downloadable file");
+  });
+
+  it("can request synchronous results for archive-producing operations", async () => {
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: new Blob(["zip"], { type: "application/zip" }), headers: {} });
+    await executeOperation("/test", new FormData(), { async: false });
+    expect(post).toHaveBeenCalledWith("/test", expect.any(FormData), expect.objectContaining({ params: { async: false } }));
+  });
+
+  it("preserves text-typed downloadable files as blobs when a file was requested", async () => {
+    const blob = new Blob(["<p>result</p>"], { type: "text/html" });
+    vi.spyOn(apiClient, "post").mockResolvedValue({ data: blob, headers: { "content-type": "text/html" } });
+    expect((await executeOperation("/test", new FormData())).blob).toBe(blob);
   });
 });

@@ -2,6 +2,7 @@ import { ArrowDownwardRounded, DeleteOutlineRounded, DownloadRounded } from "@mu
 import { Alert, Box, Button, Card, CardContent, IconButton, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { FileDropzone } from "@/components/FileDropzone";
+import { ResultPreview } from "@/components/ResultPreview";
 import { serializeToolParameter, toolCatalog } from "@/features/tools/toolCatalog";
 import { executeOperation } from "@/services/jobClient";
 import { workflowStorage, SavedWorkflow } from "@/services/workflowStorage";
@@ -13,6 +14,7 @@ export function MultiToolPage() {
   const [message, setMessage] = useState("");
   const [downloadUrl, setDownloadUrl] = useState("");
   const [downloadName, setDownloadName] = useState("workflow-output.pdf");
+  const [resultBlob, setResultBlob] = useState<Blob>();
   const [running, setRunning] = useState(false);
   const [workflowName, setWorkflowName] = useState("");
   const [savedWorkflows, setSavedWorkflows] = useState<SavedWorkflow[]>(() => workflowStorage.list());
@@ -20,7 +22,7 @@ export function MultiToolPage() {
 
   useEffect(() => () => { if (downloadUrl) URL.revokeObjectURL(downloadUrl); }, [downloadUrl]);
   useEffect(() => () => abortRef.current?.abort(), []);
-  useEffect(() => { setDownloadUrl(""); setMessage(""); }, [files, steps]);
+  useEffect(() => { setDownloadUrl(""); setResultBlob(undefined); setMessage(""); }, [files, steps]);
 
   const runWorkflow = async () => {
     if (files.length === 0) {
@@ -39,6 +41,7 @@ export function MultiToolPage() {
     setRunning(true);
     setMessage("");
     setDownloadUrl("");
+    setResultBlob(undefined);
     abortRef.current = new AbortController();
     try {
       const workflowSteps = steps.map((step, index) => {
@@ -75,6 +78,7 @@ export function MultiToolPage() {
 
       const url = URL.createObjectURL(currentFiles[0]);
       setDownloadUrl(url);
+      setResultBlob(currentFiles[0]);
       setDownloadName(`${files[0].name.replace(/\.[^.]+$/, "")}-workflow.pdf`);
       setMessage("Workflow completed successfully.");
     } catch (error) {
@@ -102,8 +106,9 @@ export function MultiToolPage() {
           {savedWorkflows.length > 0 && <TextField select fullWidth disabled={running} label="Saved workflow" value="" onChange={(event) => { const workflow = savedWorkflows.find((item) => item.id === event.target.value); if (workflow) setSteps(workflow.steps); }} sx={{ mt: 1.5 }}>{savedWorkflows.map((workflow) => <MenuItem key={workflow.id} value={workflow.id}>{workflow.name}</MenuItem>)}</TextField>}
           <Button fullWidth variant="contained" size="large" sx={{ mt: 3 }} onClick={runWorkflow} disabled={running}>{running ? "Processing…" : "Run workflow"}</Button>
           {running && <Button fullWidth sx={{ mt: 1 }} onClick={() => abortRef.current?.abort()}>Cancel</Button>}
-          {downloadUrl && <Button fullWidth variant="contained" color="success" size="large" startIcon={<DownloadRounded />} component="a" href={downloadUrl} download={downloadName} sx={{ mt: 1.5 }}>Download result</Button>}
           {message && <Alert severity={running || downloadUrl ? "info" : "error"} sx={{ mt: 2 }}>{message}</Alert>}
+          {downloadUrl && resultBlob && <ResultPreview blob={resultBlob} url={downloadUrl} name={downloadName} />}
+          {downloadUrl && <Button fullWidth variant="contained" color="success" size="large" startIcon={<DownloadRounded />} component="a" href={downloadUrl} download={downloadName} sx={{ mt: 1.5 }}>Download result</Button>}
         </CardContent></Card>
       </Box>
     </Box>

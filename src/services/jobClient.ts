@@ -21,6 +21,7 @@ export async function executeOperation(
   options: {
     signal?: AbortSignal;
     responseType?: "blob" | "text";
+    async?: boolean;
     onProgress?: (progress: number, message?: string) => void;
   } = {},
 ): Promise<JobResult> {
@@ -29,7 +30,7 @@ export async function executeOperation(
       signal: options.signal,
       responseType: options.responseType ?? "blob",
       headers: { "Content-Type": "multipart/form-data" },
-      params: { async: true },
+      params: { async: options.async ?? true },
       onUploadProgress: (event) => {
         if (event.total) {
           options.onProgress?.(
@@ -57,14 +58,14 @@ export async function executeOperation(
       if (typeof jobId === "string") return pollJob(jobId, options.signal, options.onProgress, options.responseType);
       if (options.responseType === "text") {
         options.onProgress?.(100, "Complete");
-        return { status: { jobId: "sync", status: "completed", progress: 100 }, data: typeof response.data === "string" ? response.data : JSON.stringify(data, null, 2) };
+        return { status: { jobId: "sync", status: "completed", progress: 100 }, data: typeof response.data === "string" ? response.data : JSON.stringify(data, null, 2), fileName: fileNameFromHeaders(response.headers["content-disposition"]) };
       }
       throw new Error("The server returned JSON instead of a downloadable file.");
     }
 
-    if (options.responseType === "text" || contentType.includes("text/")) {
+    if (options.responseType === "text") {
       options.onProgress?.(100, "Complete");
-      return { status: { jobId: "sync", status: "completed", progress: 100 }, data: response.data };
+      return { status: { jobId: "sync", status: "completed", progress: 100 }, data: response.data, fileName: fileNameFromHeaders(response.headers["content-disposition"]) };
     }
 
     const blob = response.data instanceof Blob ? response.data : new Blob([response.data]);
@@ -119,7 +120,10 @@ export async function pollJob(
       const resultResponse = await apiClient.get(`/general/job/${encodeURIComponent(jobId)}/result`, { signal, responseType: responseType ?? "blob" });
       onProgress?.(100, "Complete");
       if (responseType === "text") {
-        return { status: { jobId, status: "completed", progress: 100 }, data: resultResponse.data };
+        return { status: { jobId, status: "completed", progress: 100 }, data: resultResponse.data, fileName: fileNameFromHeaders(resultResponse.headers["content-disposition"]) };
+      }
+      if (String(resultResponse.headers["content-type"] ?? "").includes("application/json")) {
+        throw new Error("The server returned a multi-file job result that cannot be downloaded as a single file.");
       }
       return {
         status: { jobId, status: "completed", progress: 100 },

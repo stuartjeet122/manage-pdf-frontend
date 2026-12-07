@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileDropzone } from "@/components/FileDropzone";
-import { apiClient } from "@/services/apiClient";
+import { ResultPreview } from "@/components/ResultPreview";
+import { executeOperation } from "@/services/jobClient";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -13,6 +14,7 @@ export function PageOrganizerPage() {
   const [pages, setPages] = useState<number[]>([]);
   const [dragged, setDragged] = useState<number>();
   const [resultUrl, setResultUrl] = useState("");
+  const [resultBlob, setResultBlob] = useState<Blob>();
   const [message, setMessage] = useState("");
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy>();
   const [working, setWorking] = useState(false);
@@ -35,7 +37,7 @@ export function PageOrganizerPage() {
     return () => { cancelled = true; void loadingTask.destroy(); URL.revokeObjectURL(url); };
   }, [files]);
 
-  useEffect(() => { setResultUrl(""); }, [files, pages]);
+  useEffect(() => { setResultUrl(""); setResultBlob(undefined); }, [files, pages]);
   useEffect(() => () => { if (resultUrl) URL.revokeObjectURL(resultUrl); }, [resultUrl]);
 
   const move = (fromIndex: number, targetIndex: number) => {
@@ -54,13 +56,17 @@ export function PageOrganizerPage() {
     if (!files[0] || pages.length === 0) return;
     setWorking(true);
     setResultUrl("");
+    setResultBlob(undefined);
     try {
       setMessage("Processing new page order…");
       const formData = new FormData();
       formData.append("fileInput", files[0]);
       formData.append("pageNumbers", pages.join(","));
-      const response = await apiClient.post("/general/rearrange-pages", formData, { responseType: "blob", headers: { "Content-Type": "multipart/form-data" } });
-      const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
+      const response = await executeOperation("/general/rearrange-pages", formData);
+      if (!response.blob) throw new Error("The server did not return a PDF.");
+      const blob = new Blob([response.blob], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      setResultBlob(blob);
       setResultUrl(url);
       setMessage("Page order is ready.");
     } catch (error) {
@@ -95,9 +101,10 @@ export function PageOrganizerPage() {
           </Box>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 3 }}>
             <Button variant="contained" size="large" onClick={() => void apply()} disabled={working || pages.length === 0}>Create PDF</Button>
-            {resultUrl && <Button variant="contained" color="success" size="large" startIcon={<DownloadRounded />} href={resultUrl} download={`${files[0].name.replace(/\.pdf$/i, "")}-organized.pdf`}>Download</Button>}
           </Stack>
           {message && <Typography color="text.secondary" sx={{ mt: 2 }}>{message}</Typography>}
+          {resultUrl && resultBlob && <ResultPreview blob={resultBlob} url={resultUrl} name={`${files[0].name.replace(/\.pdf$/i, "")}-organized.pdf`} />}
+          {resultUrl && <Button variant="contained" color="success" size="large" startIcon={<DownloadRounded />} href={resultUrl} download={`${files[0].name.replace(/\.pdf$/i, "")}-organized.pdf`} sx={{ mt: 2 }}>Download</Button>}
         </>
       )}
     </Box>

@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FileDropzone } from "@/components/FileDropzone";
+import { ResultPreview } from "@/components/ResultPreview";
 import { executeOperation } from "@/services/jobClient";
 import { browserStorage } from "@/services/browserStorage";
 import { endpointDiscovery } from "@/services/endpointDiscovery";
@@ -40,6 +41,7 @@ export function ToolPage({ tool }: ToolPageProps) {
   const [message, setMessage] = useState("");
   const [downloadUrl, setDownloadUrl] = useState<string>();
   const [downloadName, setDownloadName] = useState("");
+  const [resultBlob, setResultBlob] = useState<Blob>();
   const [progress, setProgress] = useState(0);
   const abortRef = useRef<AbortController | undefined>(undefined);
   const [available, setAvailable] = useState<boolean | null | undefined>(undefined);
@@ -97,6 +99,7 @@ export function ToolPage({ tool }: ToolPageProps) {
     setMessage("");
     setProgress(0);
     setDownloadUrl(undefined);
+    setResultBlob(undefined);
     setDownloadName("");
     abortRef.current = new AbortController();
     try {
@@ -108,6 +111,7 @@ export function ToolPage({ tool }: ToolPageProps) {
 
       const result = await executeOperation(tool.endpoint, formData, {
         responseType: tool.response === "json" || tool.response === "text" ? "text" : "blob",
+        async: tool.response !== "zip",
         signal: abortRef.current.signal,
         onProgress: (value, stage) => {
           setProgress(value);
@@ -116,9 +120,11 @@ export function ToolPage({ tool }: ToolPageProps) {
       });
 
       if (tool.response === "json" || tool.response === "text") {
-        setDownloadUrl(undefined);
-        setDownloadName("");
-        setMessage(typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
+        const text = typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2);
+        const blob = new Blob([text], { type: tool.response === "json" ? "application/json" : "text/plain" });
+        setResultBlob(blob);
+        setDownloadUrl(URL.createObjectURL(blob));
+        setDownloadName(result.fileName || buildOutputName(files, tool, blob.type));
         setStatus("success");
         return;
       }
@@ -133,6 +139,7 @@ export function ToolPage({ tool }: ToolPageProps) {
         console.error("Unable to save processing history:", error);
       }
       const url = URL.createObjectURL(result.blob);
+      setResultBlob(result.blob);
       setDownloadUrl(url);
       setDownloadName(outputName);
       setStatus("success");
@@ -161,7 +168,7 @@ export function ToolPage({ tool }: ToolPageProps) {
         <Box sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
           <Typography variant="h6">Choose your file{tool.multiple ? "s" : ""}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: .5, mb: 2.5 }}>Select {tool.multiple ? "the files you want to work with" : "a file from your device"} to get started.</Typography>
-          <FileDropzone accept={tool.accept} multiple={tool.multiple} disabled={status === "working"} files={files} onChange={(next) => { setFiles(next); setDownloadUrl(undefined); setStatus("idle"); setMessage(""); }} />
+          <FileDropzone accept={tool.accept} multiple={tool.multiple} disabled={status === "working"} files={files} onChange={(next) => { setFiles(next); setDownloadUrl(undefined); setResultBlob(undefined); setStatus("idle"); setMessage(""); }} />
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>Files are sent to the connected server for processing.</Typography>
         </Box>
 
@@ -179,7 +186,7 @@ export function ToolPage({ tool }: ToolPageProps) {
                     parameter={parameter}
                     value={values[parameter.name]}
                     disabled={status === "working"}
-                    onChange={(value) => { setValues((current) => ({ ...current, [parameter.name]: value })); setDownloadUrl(undefined); setStatus("idle"); setMessage(""); }}
+                    onChange={(value) => { setValues((current) => ({ ...current, [parameter.name]: value })); setDownloadUrl(undefined); setResultBlob(undefined); setStatus("idle"); setMessage(""); }}
                   />
                 ))}
               </Stack>
@@ -206,11 +213,6 @@ export function ToolPage({ tool }: ToolPageProps) {
               >
                 {status === "working" ? "Processing" : "Process file"}
               </Button>
-              {downloadUrl && (
-                <Button fullWidth variant="contained" color="success" size="large" startIcon={<DownloadRounded />} component="a" href={downloadUrl} download={downloadName}>
-                  Download
-                </Button>
-              )}
             </Stack>
 
             {status === "working" && <Box sx={{ mt: 2, mb: 1.5 }}><LinearProgress variant="determinate" value={progress} /><Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>{message || `Processing ${progress}%`}</Typography></Box>}
@@ -220,6 +222,8 @@ export function ToolPage({ tool }: ToolPageProps) {
               </Button>
             )}
             {status === "error" && <Alert severity="error" sx={{ mb: 1.5 }}>{message}</Alert>}
+            {downloadUrl && resultBlob && <ResultPreview blob={resultBlob} url={downloadUrl} name={downloadName} />}
+            {downloadUrl && <Button fullWidth variant="contained" color="success" size="large" startIcon={<DownloadRounded />} component="a" href={downloadUrl} download={downloadName} sx={{ mt: 2 }}>Download</Button>}
           </Box>
         </Stack>
       </Box>
@@ -250,7 +254,7 @@ function ParameterField({ parameter, value, onChange, disabled }: { parameter: T
 
 function buildOutputName(files: File[], tool: ToolDefinition, contentType?: string) {
   const base = files[0]?.name?.replace(/\.[^.]+$/, "") || "document";
-  const extension = contentType?.includes("zip") || tool.response === "zip" ? "zip" : contentType?.includes("pdf") ? "pdf" : "txt";
+  const extension = tool.response === "json" ? "json" : tool.response === "text" ? ({ "pdf-xml": "xml", "pdf-csv": "csv", "pdf-markdown": "md" }[tool.id] ?? "txt") : contentType?.includes("zip") || tool.response === "zip" ? "zip" : contentType?.includes("pdf") ? "pdf" : "txt";
   const preference = browserStorage.getPreferences().downloadName;
   return preference === "tool" ? `${base}-${tool.id}.${extension}` : `${base}.${extension}`;
 }
