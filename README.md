@@ -52,7 +52,7 @@ docker network inspect manage-pdf-internal >/dev/null 2>&1 || docker network cre
 
 Run `docker compose up -d --build` in the backend directory first, then in this frontend directory. The frontend connects to `stirling-pdf-backend:8001` on the shared network and publishes port `8088`. The container exposes an HTTP health check at `/`.
 
-For Portainer, deploy each repository as a Git-based stack so its Dockerfile and build context are available; create the shared network before deploying either stack. If the backend is elsewhere, set `BACKEND_URL` in the frontend stack environment to its reachable origin, for example `https://pdf-api.example.com`. The shared network is still required by this Compose file.
+Both Compose files build their images locally rather than pulling those image names from Docker Hub. For Portainer, use a standalone Docker environment that supports Git builds and make each repository's Dockerfile and build context available; create the shared network before deploying either stack, and do not force an image pull. If Portainer cannot access the build context, build and deploy with Docker Compose on the Docker host instead, or publish prebuilt images to a registry. If the backend is elsewhere, set `BACKEND_URL` in the frontend stack environment to its reachable origin, for example `https://pdf-api.example.com`. The shared network is still required by this Compose file.
 
 ## Source structure
 

@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: stirling-pdf-account-free-frontend:latest
+    pull_policy: build
     container_name: stirling-pdf-account-free-frontend
     ports:
       - "8088:80"
