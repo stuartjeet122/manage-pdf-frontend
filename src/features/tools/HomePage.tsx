@@ -1,118 +1,100 @@
-import { AutoFixHighRounded, CompressRounded, ContentCutRounded, LockRounded, MergeTypeRounded, PictureAsPdfRounded, RotateRightRounded, SearchRounded, TextFieldsRounded, VisibilityRounded } from "@mui/icons-material";
-import { Box, Chip, InputAdornment, Stack, TextField, Typography } from "@mui/material";
+import { ArrowForwardRounded, AutoFixHighRounded, CompressRounded, ContentCutRounded, LockRounded, MergeTypeRounded, PictureAsPdfRounded, RotateRightRounded, SearchRounded, TextFieldsRounded, VisibilityRounded } from "@mui/icons-material";
+import { Box, ButtonBase, Chip, InputAdornment, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { toolCatalog } from "./toolCatalog";
 import { browserStorage } from "@/services/browserStorage";
+import { toolCatalog, ToolDefinition } from "./toolCatalog";
 
-const popularIds = ["merge", "split", "compress", "ocr", "pdf-img", "pdf-word", "password", "metadata"];
+const popularIds = ["merge", "split", "compress", "ocr", "pdf-img", "pdf-word"];
+const categories = ["All", "Organize", "Convert", "Optimize", "Edit", "Extract", "Security", "Review"] as const;
 
 export function HomePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [category, setCategory] = useState<string>("All");
   useEffect(() => { setQuery(searchParams.get("q") ?? ""); }, [searchParams]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? toolCatalog.filter((tool) => `${tool.title} ${tool.description} ${tool.category}`.toLowerCase().includes(needle)) : toolCatalog;
-  }, [query]);
-  const popular = toolCatalog.filter((tool) => popularIds.includes(tool.id));
-  const recentTools = browserStorage.getRecentTools(4)
-    .map((recent) => toolCatalog.find((tool) => tool.id === recent.id))
-    .filter((tool): tool is (typeof toolCatalog)[number] => Boolean(tool));
+    return toolCatalog.filter((tool) =>
+      (category === "All" || tool.category === category)
+      && (!needle || `${tool.title} ${tool.description} ${tool.category}`.toLowerCase().includes(needle)),
+    );
+  }, [query, category]);
+  const popular = popularIds.map((id) => toolCatalog.find((tool) => tool.id === id)).filter((tool): tool is ToolDefinition => Boolean(tool));
+  const recent = browserStorage.getRecentTools(4).map((item) => toolCatalog.find((tool) => tool.id === item.id)).filter((tool): tool is ToolDefinition => Boolean(tool));
 
   return (
-    <Box sx={{ maxWidth: 1180, mx: "auto", px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 3, md: 5 } }}>
-      <Box sx={{ textAlign: "center", mb: 4 }}>
-        <Typography variant="h3" component="h1" sx={{ fontSize: { xs: 34, md: 46 } }}>Every PDF tool you need</Typography>
-        <Typography color="text.secondary" sx={{ mt: 1.25, mb: 3, maxWidth: 620, mx: "auto" }}>Fast, private, account-free PDF processing. Upload a file, choose an action, and download the result.</Typography>
-        <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="What would you like to do?" InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded /></InputAdornment> }} sx={{ maxWidth: 680, "& .MuiOutlinedInput-root": { height: 56, bgcolor: "background.paper", borderRadius: 3, boxShadow: "0 10px 30px rgba(15,23,42,.07)" } }} />
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, sm: 3, lg: 5 }, py: { xs: 3, md: 5 } }}>
+      <Box sx={{ position: "relative", overflow: "hidden", borderRadius: 4, bgcolor: "#172A55", color: "white", p: { xs: 3, md: 5 }, mb: 4 }}>
+        <Box sx={{ position: "absolute", right: -80, top: -150, width: 400, height: 400, borderRadius: "50%", border: "60px solid rgba(255,255,255,.035)", pointerEvents: "none" }} />
+        <Typography variant="overline" sx={{ fontWeight: 800, letterSpacing: ".12em", color: "#B7CAFF" }}>YOUR DOCUMENT WORKSPACE</Typography>
+        <Typography component="h1" sx={{ fontWeight: 800, letterSpacing: "-.045em", lineHeight: 1.08, fontSize: { xs: 34, md: 48 }, mt: 1 }}>Make more of your PDFs.</Typography>
+        <Typography sx={{ color: "#D5DFF4", maxWidth: 560, mt: 1.5, mb: 3, lineHeight: 1.7 }}>The tools you need to organize, convert and improve documents, all in one place.</Typography>
+        <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tools, formats, or tasks" inputProps={{ "aria-label": "Search tools" }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded /></InputAdornment> }}
+          sx={{ maxWidth: 550, "& .MuiOutlinedInput-root": { height: 52, bgcolor: "white", borderRadius: 2.5 } }} />
       </Box>
 
-      {!query && (
+      {!query && category === "All" && (
         <>
-          <Box sx={{ mb: 5 }}>
-            <Typography variant="h5" sx={{ mb: 2 }}>Popular</Typography>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", lg: "repeat(4,1fr)" }, gap: 2 }}>
-              {popular.map((tool, index) => (
-                <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} accent={accentColors[index % accentColors.length]} />
-              ))}
-            </Box>
+          <SectionHeading title="Popular tools" subtitle="A quick start for everyday tasks" />
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", xl: "repeat(3,1fr)" }, gap: 1.5, mb: 4 }}>
+            {popular.map((tool) => <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} />)}
           </Box>
-
-          {recentTools.length > 0 && (
-            <Box>
-              <Typography variant="h5" sx={{ mb: 2 }}>Recently Used</Typography>
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", lg: "repeat(4,1fr)" }, gap: 2 }}>
-                {recentTools.map((tool, index) => (
-                  <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} accent={accentColors[index % accentColors.length]} />
-                ))}
-              </Box>
+          {recent.length > 0 && <>
+            <SectionHeading title="Recently used" subtitle="Pick up where you left off" />
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", xl: "repeat(3,1fr)" }, gap: 1.5, mb: 4 }}>
+              {recent.map((tool) => <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} />)}
             </Box>
-          )}
+          </>}
         </>
       )}
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h5">{query ? `Results for “${query}”` : "All tools"}</Typography>
-        <Chip label={`${filtered.length} tools`} size="small" />
+      <SectionHeading title={query ? "Search results" : "Explore all tools"} subtitle={query ? `Results for "${query}"` : "Find the right tool for your next task"} count={filtered.length} />
+      <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mb: 2.5 }}>
+        {categories.map((item) => <Chip key={item} label={item} clickable onClick={() => setCategory(item)} color={category === item ? "primary" : "default"} variant={category === item ? "filled" : "outlined"} aria-pressed={category === item} sx={{ fontWeight: 700, bgcolor: category === item ? undefined : "white" }} />)}
       </Stack>
-
       {filtered.length === 0 ? (
-        <Box sx={{ py: 10, textAlign: "center" }}>
-          <SearchRounded sx={{ fontSize: 48, color: "text.disabled", mb: 1 }} />
+        <Box sx={{ py: 8, textAlign: "center", bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 3 }}>
+          <SearchRounded sx={{ fontSize: 36, color: "text.disabled", mb: 1 }} />
           <Typography fontWeight={750}>No matching tools</Typography>
-          <Typography variant="body2" color="text.secondary">Try another PDF task or format.</Typography>
+          <Typography variant="body2" color="text.secondary">Try a different search or category.</Typography>
         </Box>
       ) : (
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", lg: "repeat(3,1fr)" }, gap: 2 }}>
-          {filtered.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} />
-          ))}
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)", xl: "repeat(3,1fr)" }, gap: 1.5 }}>
+          {filtered.map((tool) => <ToolCard key={tool.id} tool={tool} onOpen={() => navigate(tool.route)} />)}
         </Box>
       )}
     </Box>
   );
 }
 
-function ToolCard({ tool, onOpen, accent }: { tool: (typeof toolCatalog)[number]; onOpen: () => void; accent?: string }) {
-  const icon = iconForTool(tool.id);
+function SectionHeading({ title, subtitle, count }: { title: string; subtitle: string; count?: number }) {
+  return <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+    <Box><Typography variant="h6">{title}</Typography><Typography variant="body2" color="text.secondary">{subtitle}</Typography></Box>
+    {count !== undefined && <Typography variant="caption" color="text.secondary" fontWeight={700}>{count} tools</Typography>}
+  </Stack>;
+}
+
+function ToolCard({ tool, onOpen }: { tool: ToolDefinition; onOpen: () => void }) {
   return (
-    <Box
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onOpen(); }}
-      sx={{
-        minHeight: 148,
-        p: 2.25,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
-        bgcolor: "background.paper",
-        cursor: "pointer",
-        transition: "transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease",
-        "&:hover": { transform: "translateY(-3px)", borderColor: "primary.light", boxShadow: "0 16px 36px rgba(79,70,229,.10)" },
-        "&:hover .tool-arrow": { transform: "translateX(3px)", color: "primary.main" }
-      }}
-    >
-      <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: accent ?? "primary.light", color: accent ? "white" : "primary.main", display: "grid", placeItems: "center", mb: 1.75 }}>{icon}</Box>
-      <Typography fontWeight={800} sx={{ mb: 0.5 }}>{tool.title}</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.55 }}>{tool.description}</Typography>
-      <Typography className="tool-arrow" component="span" sx={{ display: "block", mt: 1.25, color: "text.disabled", fontWeight: 800, transition: "all 180ms ease" }}>Open →</Typography>
-    </Box>
+    <ButtonBase onClick={onOpen} sx={{ width: "100%", alignItems: "flex-start", textAlign: "left", p: 2.25, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "background.paper", transition: "border-color .18s, box-shadow .18s, transform .18s", "&:hover": { borderColor: "#B9C9EF", boxShadow: "0 10px 24px rgba(32,61,158,.08)", transform: "translateY(-2px)" } }}>
+      <Box sx={{ width: 44, height: 44, flexShrink: 0, borderRadius: 2.5, bgcolor: "primary.light", color: "primary.main", display: "grid", placeItems: "center", mr: 1.75 }}>{iconForTool(tool.id)}</Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}><Typography fontWeight={750}>{tool.title}</Typography><Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.55, mt: .5 }}>{tool.description}</Typography></Box>
+      <ArrowForwardRounded sx={{ ml: 1, fontSize: 18, color: "text.disabled" }} />
+    </ButtonBase>
   );
 }
 
-const accentColors = ["#4F46E5", "#0891B2", "#059669", "#D97706", "#DB2777", "#7C3AED"];
 function iconForTool(id: string) {
   if (id.includes("merge")) return <MergeTypeRounded />;
   if (id.includes("split") || id.includes("remove-pages")) return <ContentCutRounded />;
   if (id.includes("compress") || id.includes("repair")) return <CompressRounded />;
   if (id.includes("ocr") || id.includes("text") || id.includes("metadata")) return <TextFieldsRounded />;
   if (id.includes("password") || id.includes("sanitize")) return <LockRounded />;
-  if (id.includes("convert") || id.includes("pdf-") || id.includes("html") || id.includes("word") || id.includes("presentation") || id.includes("markdown") || id.includes("img") || id.includes("ebook") || id.includes("cbr") || id.includes("cbz") || id.includes("xml") || id.includes("csv") || id.includes("pdfa")) return <PictureAsPdfRounded />;
+  if (id.includes("convert") || id.includes("pdf-") || id.includes("html") || id.includes("word") || id.includes("img")) return <PictureAsPdfRounded />;
   if (id.includes("rotate") || id.includes("organ")) return <RotateRightRounded />;
-  if (id.includes("compare") || id.includes("view") || id.includes("info") || id.includes("js")) return <VisibilityRounded />;
+  if (id.includes("compare") || id.includes("view") || id.includes("info")) return <VisibilityRounded />;
   return <AutoFixHighRounded />;
 }

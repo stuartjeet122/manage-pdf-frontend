@@ -3,15 +3,18 @@ import { apiClient } from "./apiClient";
 export type EndpointAvailability = Record<string, boolean>;
 
 export const endpointDiscovery = {
-  async isAvailable(endpoint: string): Promise<boolean> {
+  async isAvailable(endpoint: string): Promise<boolean | null> {
+    const parts = endpoint.split("/").filter(Boolean);
+    const key = parts[0] === "convert" && parts.length > 2 ? `${parts[1]}-to-${parts[2]}` : parts[1] ?? endpoint;
     try {
       const response = await apiClient.get("/config/endpoint-enabled", {
-        params: { endpoint },
+        params: { endpoint: key },
         suppressErrorToast: true,
       } as never);
       return response.data?.enabled === true || response.data === true;
-    } catch {
-      return true;
+    } catch (error) {
+      console.warn("Unable to check whether the operation is enabled:", error);
+      return null;
     }
   },
 

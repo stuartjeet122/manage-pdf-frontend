@@ -1,4 +1,4 @@
-import { DeleteOutlineRounded, DownloadRounded } from "@mui/icons-material";
+import { ArrowBackRounded, ArrowForwardRounded, DeleteOutlineRounded, DownloadRounded } from "@mui/icons-material";
 import { Box, Button, Card, CardActions, CardContent, IconButton, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
@@ -38,14 +38,15 @@ export function PageOrganizerPage() {
   useEffect(() => { setResultUrl(""); }, [files, pages]);
   useEffect(() => () => { if (resultUrl) URL.revokeObjectURL(resultUrl); }, [resultUrl]);
 
-  const move = (targetIndex: number) => {
-    if (dragged === undefined || dragged === targetIndex) return;
+  const move = (fromIndex: number, targetIndex: number) => {
+    if (fromIndex === targetIndex || targetIndex < 0 || targetIndex >= pages.length) return;
     setPages((current) => {
       const next = [...current];
-      const [moved] = next.splice(dragged, 1);
+      const [moved] = next.splice(fromIndex, 1);
       next.splice(targetIndex, 0, moved);
       return next;
     });
+    setMessage("");
     setDragged(undefined);
   };
 
@@ -71,20 +72,23 @@ export function PageOrganizerPage() {
 
   return (
     <Box sx={{ maxWidth: 1180, mx: "auto", px: { xs: 2, sm: 3, lg: 4 }, py: 4 }}>
-      <Typography variant="h4" component="h1" sx={{ mb: 1 }}>Page organizer</Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>Drag pages to reorder, remove unwanted pages, or export a new document.</Typography>
+      <Typography variant="overline" sx={{ fontWeight: 800, letterSpacing: ".1em", color: "primary.main" }}>ORGANIZE / PDF TOOLS</Typography>
+      <Typography variant="h4" component="h1" sx={{ mt: .5, mb: 1 }}>Page organizer</Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>Drag pages or use the arrow buttons to reorder them, then create a new PDF.</Typography>
       {files.length === 0 ? <FileDropzone accept="application/pdf" files={files} onChange={setFiles} /> : (
         <>
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}><Typography fontWeight={800}>{files[0].name}</Typography><Button disabled={working} onClick={() => setFiles([])}>Choose another</Button></Stack>
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2,1fr)", sm: "repeat(3,1fr)", md: "repeat(5,1fr)" }, gap: 2 }}>
             {pages.map((page, index) => (
-              <Card key={page} draggable={!working} onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => move(index)} variant="outlined" sx={{ cursor: "grab" }}>
+              <Card key={page} draggable={!working} onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== undefined) move(dragged, index); }} variant="outlined" sx={{ cursor: "grab" }}>
                 <CardContent sx={{ p: 1, textAlign: "center", "&:last-child": { pb: 1 } }}>
                   {pdfDocument && <PageThumbnail document={pdfDocument} pageNumber={page} onError={setMessage} />}
                   <Typography variant="caption" fontWeight={800}>Page {page}</Typography>
                 </CardContent>
                 <CardActions sx={{ justifyContent: "space-between", px: 1, py: 0 }}>
-                  <IconButton size="small" aria-label="Remove page" disabled={working} onClick={() => setPages((current) => current.filter((_, pageIndex) => pageIndex !== index))}><DeleteOutlineRounded fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Move page ${page} earlier`} disabled={working || index === 0} onClick={() => move(index, index - 1)}><ArrowBackRounded fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Move page ${page} later`} disabled={working || index === pages.length - 1} onClick={() => move(index, index + 1)}><ArrowForwardRounded fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Remove page ${page}`} disabled={working} onClick={() => { setPages((current) => current.filter((_, pageIndex) => pageIndex !== index)); setMessage(""); }}><DeleteOutlineRounded fontSize="small" /></IconButton>
                 </CardActions>
               </Card>
             ))}

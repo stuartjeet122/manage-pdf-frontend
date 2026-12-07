@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "./apiClient";
-import { executeOperation } from "./jobClient";
+import { executeOperation, pollJob } from "./jobClient";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -10,7 +10,7 @@ describe("executeOperation", () => {
     Object.defineProperty(blob, "text", { value: async () => '{"jobId":"job-1"}' });
     vi.spyOn(apiClient, "post").mockResolvedValue({ data: blob, headers: { "content-type": "application/json" } });
     const get = vi.spyOn(apiClient, "get")
-      .mockResolvedValueOnce({ data: { status: "completed" } })
+      .mockResolvedValueOnce({ data: { jobId: "job-1", complete: true, error: null } })
       .mockResolvedValueOnce({ data: new Blob(["pdf"]), headers: { "content-disposition": 'attachment; filename="result.pdf"' } });
 
     const result = await executeOperation("/test", new FormData());
@@ -18,6 +18,43 @@ describe("executeOperation", () => {
     expect(result.status.status).toBe("completed");
     expect(result.fileName).toBe("result.pdf");
     expect(result.blob).toBeInstanceOf(Blob);
+  });
+
+  describe("pollJob", () => {
+    it("waits for queued jobs and then downloads the completed result", async () => {
+      vi.useFakeTimers();
+      try {
+        const progress = vi.fn();
+        const get = vi.spyOn(apiClient, "get")
+          .mockResolvedValueOnce({ data: { jobResult: { jobId: "job-1", complete: false, error: null }, queueInfo: { inQueue: true, position: 1 } } })
+          .mockResolvedValueOnce({ data: { jobId: "job-1", complete: true, error: null } })
+          .mockResolvedValueOnce({ data: new Blob(["pdf"]), headers: {} });
+
+        const result = pollJob("job-1", undefined, progress);
+        await vi.advanceTimersByTimeAsync(700);
+        expect((await result).blob).toBeInstanceOf(Blob);
+        expect(get).toHaveBeenCalledTimes(3);
+        expect(progress).toHaveBeenCalledWith(90, "Waiting in queue");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("reports backend job errors instead of polling forever", async () => {
+      const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { complete: true, error: "Conversion failed" } });
+      await expect(pollJob("job-1")).rejects.toThrow("Conversion failed");
+      expect(get).toHaveBeenCalledOnce();
+    });
+
+    it("does not treat a failed completed job as successful", async () => {
+      vi.spyOn(apiClient, "get").mockResolvedValue({ data: { complete: true, status: "failed", message: "Failed" } });
+      await expect(pollJob("job-1")).rejects.toThrow("Failed");
+    });
+
+    it("rejects malformed job status responses", async () => {
+      vi.spyOn(apiClient, "get").mockResolvedValue({ data: {} });
+      await expect(pollJob("job-1")).rejects.toThrow("invalid job status");
+    });
   });
 
   it("returns text for an asynchronous text result", async () => {

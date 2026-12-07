@@ -20,7 +20,7 @@ import { executeOperation } from "@/services/jobClient";
 import { browserStorage } from "@/services/browserStorage";
 import { endpointDiscovery } from "@/services/endpointDiscovery";
 import { fileLibrary } from "@/services/fileLibrary";
-import { ToolDefinition, ToolParameter } from "./toolCatalog";
+import { serializeToolParameter, ToolDefinition, ToolParameter } from "./toolCatalog";
 
 type ToolPageProps = { tool: ToolDefinition };
 
@@ -32,6 +32,7 @@ export function ToolPage({ tool }: ToolPageProps) {
     const stored = browserStorage.getToolParameters(tool.id);
     for (const parameter of tool.parameters ?? []) {
       if (parameter.type === "password") delete stored[parameter.name];
+      if (parameter.type === "select" && stored[parameter.name] !== undefined && !parameter.options?.includes(String(stored[parameter.name]))) delete stored[parameter.name];
     }
     return { ...defaults, ...stored };
   });
@@ -41,10 +42,12 @@ export function ToolPage({ tool }: ToolPageProps) {
   const [downloadName, setDownloadName] = useState("");
   const [progress, setProgress] = useState(0);
   const abortRef = useRef<AbortController | undefined>(undefined);
-  const [available, setAvailable] = useState(true);
+  const [available, setAvailable] = useState<boolean | null | undefined>(undefined);
 
   useEffect(() => {
-    void endpointDiscovery.isAvailable(tool.endpoint).then(setAvailable);
+    let active = true;
+    void endpointDiscovery.isAvailable(tool.endpoint).then((value) => { if (active) setAvailable(value); });
+    return () => { active = false; };
   }, [tool.endpoint]);
 
   const missingRequired = useMemo(
@@ -100,7 +103,7 @@ export function ToolPage({ tool }: ToolPageProps) {
       const formData = new FormData();
       files.forEach((file) => formData.append("fileInput", file));
       Object.entries(values).forEach(([name, value]) => {
-        if (value !== "" && value !== undefined) formData.append(name, String(value));
+        if (value !== "" && value !== undefined) formData.append(name, serializeToolParameter(tool.id, name, value));
       });
 
       const result = await executeOperation(tool.endpoint, formData, {
@@ -150,18 +153,22 @@ export function ToolPage({ tool }: ToolPageProps) {
         All tools
       </Button>
 
-      <Typography variant="h4" component="h1" sx={{ mb: 0.75 }}>{tool.title}</Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>{tool.description}</Typography>
+      <Typography variant="overline" sx={{ fontWeight: 800, letterSpacing: ".1em", color: "primary.main" }}>{tool.category} / PDF TOOLS</Typography>
+      <Typography variant="h4" component="h1" sx={{ mt: .5, mb: 0.75 }}>{tool.title}</Typography>
+      <Typography color="text.secondary" sx={{ mb: 4 }}>{tool.description}</Typography>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.35fr) minmax(300px, 0.65fr)" }, gap: 3, alignItems: "start" }}>
-        <Box sx={(theme) => ({ p: { xs: 2, sm: 3 }, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" })}>
-          <Typography variant="h6" sx={{ mb: 2 }}>1. Choose file{tool.multiple ? "s" : ""}</Typography>
-          <FileDropzone accept={tool.accept} multiple={tool.multiple} files={files} onChange={setFiles} />
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.4fr) minmax(300px, 0.7fr)" }, gap: 3, alignItems: "start" }}>
+        <Box sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+          <Typography variant="h6">Choose your file{tool.multiple ? "s" : ""}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: .5, mb: 2.5 }}>Select {tool.multiple ? "the files you want to work with" : "a file from your device"} to get started.</Typography>
+          <FileDropzone accept={tool.accept} multiple={tool.multiple} disabled={status === "working"} files={files} onChange={(next) => { setFiles(next); setDownloadUrl(undefined); setStatus("idle"); setMessage(""); }} />
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>Files are sent to the connected server for processing.</Typography>
         </Box>
 
         <Stack spacing={2}>
           <Box sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
-            <Typography variant="h6" sx={{ mb: 2 }}>2. Options</Typography>
+            <Typography variant="h6" sx={{ mb: .5 }}>Options</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Configure this operation before processing.</Typography>
             {(tool.parameters?.length ?? 0) === 0 ? (
               <Typography variant="body2" color="text.secondary">No additional options are required.</Typography>
             ) : (
@@ -171,7 +178,8 @@ export function ToolPage({ tool }: ToolPageProps) {
                     key={parameter.name}
                     parameter={parameter}
                     value={values[parameter.name]}
-                    onChange={(value) => setValues((current) => ({ ...current, [parameter.name]: value }))}
+                    disabled={status === "working"}
+                    onChange={(value) => { setValues((current) => ({ ...current, [parameter.name]: value })); setDownloadUrl(undefined); setStatus("idle"); setMessage(""); }}
                   />
                 ))}
               </Stack>
@@ -179,8 +187,9 @@ export function ToolPage({ tool }: ToolPageProps) {
           </Box>
 
           <Box sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3, bgcolor: (theme) => alpha(theme.palette.primary.main, 0.05), border: "1px solid", borderColor: (theme) => alpha(theme.palette.primary.main, 0.18) }}>
-            <Typography variant="h6" sx={{ mb: 1.5 }}>3. Process</Typography>
-            {!available && <Alert severity="warning" sx={{ mb: 1.5 }}>This operation is unavailable on the connected server.</Alert>}
+            <Typography variant="h6" sx={{ mb: .5 }}>Ready to process?</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{files.length ? `${files.length} file${files.length === 1 ? "" : "s"} selected` : "Choose a file to continue."}</Typography>
+            {(tool.unavailableReason || available === false || available === null) && <Alert severity="warning" sx={{ mb: 1.5 }}>{tool.unavailableReason || (available === null ? "Unable to check server availability. Processing may fail until the server is reachable." : "This operation is unavailable on the connected server.")}</Alert>}
             {status === "success" && downloadUrl && (
               <Alert severity="success" icon={<CheckCircleRounded />} sx={{ mb: 1.5 }}>Your file is ready.</Alert>
             )}
@@ -192,7 +201,7 @@ export function ToolPage({ tool }: ToolPageProps) {
                 variant="contained"
                 size="large"
                 startIcon={status === "working" ? <CircularProgress size={18} color="inherit" /> : <RefreshRounded />}
-                disabled={status === "working" || files.length === 0 || !available}
+                disabled={status === "working" || files.length === 0 || available === false || Boolean(tool.unavailableReason)}
                 onClick={processFiles}
               >
                 {status === "working" ? "Processing" : "Process file"}
@@ -204,7 +213,7 @@ export function ToolPage({ tool }: ToolPageProps) {
               )}
             </Stack>
 
-            {status === "working" && <Box sx={{ mb: 1.5 }}><LinearProgress variant="determinate" value={progress} /><Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>{message || `Processing ${progress}%`}</Typography></Box>}
+            {status === "working" && <Box sx={{ mt: 2, mb: 1.5 }}><LinearProgress variant="determinate" value={progress} /><Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>{message || `Processing ${progress}%`}</Typography></Box>}
             {status === "working" && (
               <Button fullWidth variant="outlined" color="inherit" size="large" onClick={() => abortRef.current?.abort()}>
                 Cancel
@@ -218,17 +227,18 @@ export function ToolPage({ tool }: ToolPageProps) {
   );
 }
 
-function ParameterField({ parameter, value, onChange }: { parameter: ToolParameter; value: string | number | boolean | undefined; onChange: (value: string | number | boolean) => void }) {
+function ParameterField({ parameter, value, onChange, disabled }: { parameter: ToolParameter; value: string | number | boolean | undefined; onChange: (value: string | number | boolean) => void; disabled: boolean }) {
   if (parameter.type === "boolean") {
-    return <FormControlLabel control={<Checkbox checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />} label={parameter.label} />;
+    return <FormControlLabel disabled={disabled} control={<Checkbox checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />} label={parameter.label} />;
   }
   if (parameter.type === "select") {
-    return <TextField select fullWidth label={parameter.label} value={value ?? ""} onChange={(event) => onChange(event.target.value)}>
+    return <TextField select fullWidth disabled={disabled} label={parameter.label} value={value ?? ""} onChange={(event) => onChange(event.target.value)}>
       {parameter.options?.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
     </TextField>;
   }
   return <TextField
     fullWidth
+    disabled={disabled}
     type={parameter.type === "number" ? "number" : parameter.type === "password" ? "password" : "text"}
     label={parameter.label}
     value={value ?? ""}

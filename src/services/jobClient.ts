@@ -31,7 +31,12 @@ export async function executeOperation(
       headers: { "Content-Type": "multipart/form-data" },
       params: { async: true },
       onUploadProgress: (event) => {
-        if (event.total) options.onProgress?.(Math.min(90, Math.round((event.loaded / event.total) * 90)), "Uploading files");
+        if (event.total) {
+          options.onProgress?.(
+            Math.min(90, Math.round((event.loaded / event.total) * 90)),
+            event.loaded >= event.total ? "Processing files" : "Uploading files",
+          );
+        }
       },
     });
 
@@ -83,19 +88,30 @@ export async function pollJob(
 ): Promise<JobResult> {
   while (!signal?.aborted) {
     const response = await apiClient.get(`/general/job/${encodeURIComponent(jobId)}`, { signal, suppressErrorToast: true } as never);
-    const data = response.data as Record<string, unknown>;
-    const rawStatus = String(data.status ?? data.state ?? "running").toLowerCase();
-    const status: JobStatus["status"] = rawStatus.includes("complete") || rawStatus.includes("success")
-      ? "completed"
-      : rawStatus.includes("fail") || rawStatus.includes("error")
-        ? "failed"
-        : rawStatus.includes("cancel")
-          ? "cancelled"
+    const body: unknown = response.data;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      throw new Error("The server returned an invalid job status.");
+    }
+    const responseBody = body as Record<string, unknown>;
+    const data = typeof responseBody.jobResult === "object" && responseBody.jobResult !== null && !Array.isArray(responseBody.jobResult)
+      ? responseBody.jobResult as Record<string, unknown>
+      : responseBody;
+    if (typeof data.error === "string" && data.error) throw new Error(data.error);
+    const rawStatus = String(data.status ?? data.state ?? "").toLowerCase();
+    if (typeof data.complete !== "boolean" && !rawStatus) {
+      throw new Error("The server returned an invalid job status.");
+    }
+    const status: JobStatus["status"] = rawStatus.includes("fail") || rawStatus.includes("error")
+      ? "failed"
+      : rawStatus.includes("cancel")
+        ? "cancelled"
+        : data.complete === true || rawStatus.includes("complete") || rawStatus.includes("success")
+          ? "completed"
           : rawStatus.includes("queue")
             ? "queued"
             : "running";
     const progress = typeof data.progress === "number" ? data.progress : undefined;
-    if (progress !== undefined) onProgress?.(progress, typeof data.message === "string" ? data.message : undefined);
+    onProgress?.(progress ?? 90, typeof data.message === "string" ? data.message : status === "queued" || responseBody.jobResult ? "Waiting in queue" : "Processing files");
 
     if (status === "failed") throw new Error(typeof data.message === "string" ? data.message : "Processing job failed.");
     if (status === "cancelled") throw new Error("Operation cancelled.");

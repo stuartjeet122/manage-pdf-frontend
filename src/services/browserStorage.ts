@@ -106,8 +106,8 @@ export const browserStorage = {
   },
 
   setItem(name: string, value: unknown) {
-    if (Array.isArray(value) && value.some((item) => item instanceof File)) return;
-    writeRecord(key(name), value);
+    if (Array.isArray(value) && value.some((item) => item instanceof File)) throw new Error("Files cannot be saved in browser preferences.");
+    localStorage.setItem(key(name), JSON.stringify(value));
   },
 };
 

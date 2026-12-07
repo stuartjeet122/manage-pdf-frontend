@@ -77,7 +77,7 @@ export function ViewerPage() {
               <Typography sx={{ alignSelf: "center", minWidth: 54, textAlign: "center" }}>{zoom}%</Typography>
               <IconButton aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(200, value + 10))}><ZoomInRounded /></IconButton>
               <Button startIcon={<DownloadRounded />} href={url} download={files[0]?.name}>Download</Button>
-              <Button color="inherit" onClick={() => { setFiles([]); setUrl(undefined); }}>Close</Button>
+              <Button color="inherit" onClick={() => { setFiles([]); setUrl(undefined); setError(""); }}>Close</Button>
             </Stack>
           </Stack>
           <Box sx={{ height: "calc(100vh - 220px)", minHeight: 540, overflow: "auto", bgcolor: "grey.200", borderRadius: 3, p: 2, display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
