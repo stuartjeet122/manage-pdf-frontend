@@ -43,7 +43,7 @@ BACKEND_URL=https://pdf-api.example.com
 ```
 
 Portainer publishes the frontend on host port `8088`. The container exposes an HTTP health check at `/`.
-When the backend runs on the Docker host at port 8001, configure `BACKEND_URL=http://host.docker.internal:8001` (and make that host name resolvable in the container).
+By default, Compose connects to port `8001` on the Docker host via `host.docker.internal`. The backend must listen on an address reachable from the container, not only on the host's loopback interface. Set `BACKEND_URL` in the stack environment if the backend is elsewhere.
 
 ## Source structure
 

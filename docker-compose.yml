@@ -8,5 +8,7 @@ services:
     ports:
       - "8088:80"
     environment:
-      BACKEND_URL: http://stirling-pdf-backend:8080
+      BACKEND_URL: ${BACKEND_URL:-http://host.docker.internal:8001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
