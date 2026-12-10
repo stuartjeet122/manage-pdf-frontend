@@ -7,7 +7,7 @@ services:
     pull_policy: build
     container_name: stirling-pdf-account-free-frontend
     ports:
-      - "8001:80"
+      - "80"
     environment:
       BACKEND_URL: ${BACKEND_URL:-http://stirling-pdf-backend:8001}
     networks:
