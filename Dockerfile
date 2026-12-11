@@ -1,3 +1,4 @@
+
 # check=skip=SecretsUsedInArgOrEnv
 
 # syntax=docker/dockerfile:1
@@ -6,8 +7,8 @@ FROM node:25-alpine AS build
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+COPY package.json ./
+RUN npm install --no-audit --no-fund --registry=https://registry.npmjs.org/
 
 COPY . ./
 RUN npm run check && npm test -- --run && npm run build
